@@ -1,14 +1,17 @@
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.utils.config import get_config
 
+if TYPE_CHECKING:
+    import google.cloud.firestore as firestore
+
 log = logging.getLogger(__name__)
 
-_firestore_client = None
+_firestore_client: "firestore.Client | None" = None
 
 
-def get_firestore_client():
+def get_firestore_client() -> "firestore.Client":
     """Returns a singleton Firestore client."""
     global _firestore_client
     if _firestore_client is None:
@@ -28,7 +31,7 @@ def get_user_profile(user_id: str) -> dict[str, Any]:
     return get_storage_engine().get_user_profile(user_id)
 
 
-def update_user_profile(user_id: str, data: dict[str, Any]):
+def update_user_profile(user_id: str, data: dict[str, Any]) -> None:
     """Updates or creates a user profile in the configured storage engine."""
     from src.storage.factory import get_storage_engine
 

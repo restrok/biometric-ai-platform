@@ -25,11 +25,11 @@ from src.utils.physiology import (
 log = logging.getLogger(__name__)
 
 # Cache clients per project to reduce initialization overhead
-_bq_clients: dict[str, bigquery.Client] = {}
+_bq_clients: dict[str | None, bigquery.Client] = {}
 _storage_clients: dict[str, storage.Client] = {}
 
 
-def get_bq_client(project_id: str) -> bigquery.Client:
+def get_bq_client(project_id: str | None) -> bigquery.Client:
     """Gets or creates a BigQuery client for the given project ID."""
     global _bq_clients
     if project_id not in _bq_clients:
@@ -50,7 +50,7 @@ async def save_artifact_to_gcs(
 ) -> str:
     """Uploads the report artifact to a GCS bucket and generates a Signed URL."""
 
-    def _upload():
+    def _upload() -> str:
         from datetime import timedelta
 
         client = get_storage_client(project_id)
@@ -107,12 +107,12 @@ def _generate_svg_chart(
 
     range_val = (max_val - min_val) if max_val != min_val else 1
 
-    def get_x(i):
+    def get_x(i: int) -> float:
         return (
             padding + (i * (width - 2 * padding) / (len(data) - 1)) if len(data) > 1 else width / 2
         )
 
-    def get_y(v):
+    def get_y(v: float) -> float:
         return height - padding - ((v - min_val) * (height - 2 * padding) / range_val)
 
     points = " ".join([f"{get_x(i)},{get_y(v)}" for i, v in enumerate(data)])
@@ -678,7 +678,7 @@ async def generate_deep_historical_report(
     if not pid:
         return json.dumps({"error": "GOOGLE_CLOUD_PROJECT not set."})
 
-    def _fetch_all_data():
+    def _fetch_all_data() -> dict[str, Any]:
         client = get_bq_client(pid)
         start_date = (datetime.now() - timedelta(days=30 * months_back)).strftime("%Y-%m-%d")
 

@@ -14,7 +14,7 @@ from src.utils.telemetry import get_langfuse_callback
 log = logging.getLogger(__name__)
 
 
-def run_proactive_analysis(user_id: str, new_activity_ids: list[str] | None = None):
+def run_proactive_analysis(user_id: str, new_activity_ids: list[str] | None = None) -> None:
     """
     Analyzed recent data. If new_activity_ids is provided, it only analyzes those.
     Then, it triggers an autonomous planning agent to schedule tomorrow.
@@ -171,11 +171,11 @@ def run_proactive_analysis(user_id: str, new_activity_ids: list[str] | None = No
             tags=["proactive", "planner"],
         )
         callbacks = [langfuse_cb] if langfuse_cb else []
-        config = cast(
+        run_config = cast(
             RunnableConfig,
             {"configurable": {"thread_id": proactive_thread_id}, "callbacks": callbacks},
         )
-        result = graph.invoke(initial_state, config=config)
+        result = graph.invoke(initial_state, config=run_config)
 
         update_user_profile(
             user_id,
@@ -210,7 +210,7 @@ def run_proactive_analysis(user_id: str, new_activity_ids: list[str] | None = No
         log.error(f"❌ Proactive analysis/planning failed: {e}")
 
 
-def _run_discovery_phase(user_id: str):
+def _run_discovery_phase(user_id: str) -> None:
     """
     Tasks the DataScientist node with finding non-obvious patterns or anomalies
     in the user's long-term data (30-90 days).
@@ -262,7 +262,7 @@ def _run_discovery_phase(user_id: str):
         log.error(f"❌ Discovery Phase failed: {e}")
 
 
-def _safe_localtime(ts):
+def _safe_localtime(ts: object) -> time.struct_time:
     """Handles timestamps in seconds, milliseconds, microseconds, or nanoseconds."""
     if not isinstance(ts, int | float):
         return time.localtime()
@@ -282,7 +282,9 @@ def _safe_localtime(ts):
         return time.localtime()
 
 
-def _analyze_metabolic_cost(user_id, activity_id, activity_name, activity_timestamp):
+def _analyze_metabolic_cost(
+    user_id: str, activity_id: str, activity_name: str, activity_timestamp: object
+) -> None:
     log.info(f"🔥 Analyzing metabolic cost for activity {activity_id}...")
     efficiency = analyze_activity_efficiency.invoke(
         {"activity_id": activity_id, "user_id": user_id}
@@ -304,7 +306,7 @@ def _analyze_metabolic_cost(user_id, activity_id, activity_name, activity_timest
                 _log_notification(user_id, activity_id, "metabolic", msg)
 
 
-def _check_health_pre_symptoms(user_id):
+def _check_health_pre_symptoms(user_id: str) -> None:
     """
     Immune Radar: Statistical anomaly detection using Z-scores for HRV and RHR.
     Detects systemic stress that often precedes illness.
@@ -375,7 +377,13 @@ def _check_health_pre_symptoms(user_id):
         log.error(f"❌ Immune Radar analysis failed: {e}")
 
 
-def _has_been_notified(client, dataset, user_id, entity_id, notification_type):
+def _has_been_notified(
+    client: bigquery.Client,
+    dataset: str | None,
+    user_id: str,
+    entity_id: str | None,
+    notification_type: str,
+) -> bool:
     """Checks if a notification has already been sent to avoid duplicates."""
     table_id = f"{client.project}.{dataset}.proactive_notifications_log"
 
@@ -400,7 +408,7 @@ def _has_been_notified(client, dataset, user_id, entity_id, notification_type):
     return results[0].count > 0
 
 
-def _ensure_log_table_exists(client, table_id):
+def _ensure_log_table_exists(client: bigquery.Client, table_id: str) -> None:
     schema = [
         bigquery.SchemaField("user_id", "STRING", mode="REQUIRED"),
         bigquery.SchemaField("entity_id", "STRING", mode="REQUIRED"),
@@ -416,7 +424,9 @@ def _ensure_log_table_exists(client, table_id):
         log.info(f"Created proactive log table: {table_id}")
 
 
-def _log_notification(user_id, entity_id, notification_type, message):
+def _log_notification(
+    user_id: str, entity_id: str | None, notification_type: str, message: str
+) -> None:
     config = get_config()
     client = bigquery.Client(project=config["project_id"])
     dataset = config["dataset_id"]
@@ -434,7 +444,9 @@ def _log_notification(user_id, entity_id, notification_type, message):
     client.insert_rows_json(table_id, rows_to_insert)
 
 
-def _analyze_hydration(user_id, activity_id, activity_name, activity_timestamp):
+def _analyze_hydration(
+    user_id: str, activity_id: str, activity_name: str, activity_timestamp: object
+) -> None:
     log.info(f"💧 Analyzing hydration for activity {activity_id}...")
     efficiency = analyze_activity_efficiency.invoke(
         {"activity_id": activity_id, "user_id": user_id}
@@ -466,7 +478,7 @@ def _analyze_hydration(user_id, activity_id, activity_name, activity_timestamp):
             pass
 
 
-def _analyze_hrv_status(user_id):
+def _analyze_hrv_status(user_id: str) -> None:
     log.info(f"💤 Analyzing HRV status for user {user_id}...")
     data = retrieve_biometric_data.invoke({"user_id": user_id})
     hrv_history = data.get("hrv", [])
@@ -495,7 +507,9 @@ def _analyze_hrv_status(user_id):
                     log.info(f"✅ HRV stress alert sent for {date}")
 
 
-def _analyze_neuromuscular_fatigue(user_id, activity_id, activity_name, activity_timestamp):
+def _analyze_neuromuscular_fatigue(
+    user_id: str, activity_id: str, activity_name: str, activity_timestamp: object
+) -> None:
     log.info(f"🦵 Analyzing neuromuscular fatigue for activity {activity_id}...")
     efficiency = analyze_activity_efficiency.invoke(
         {"activity_id": activity_id, "user_id": user_id}
@@ -528,7 +542,7 @@ def _analyze_neuromuscular_fatigue(user_id, activity_id, activity_name, activity
                     log.info(f"✅ Neuromuscular fatigue alert sent for {activity_id}")
 
 
-def _request_rpe(user_id, activity_id, activity_name):
+def _request_rpe(user_id: str, activity_id: str, activity_name: str) -> None:
     log.info(f"🤔 Requesting RPE for activity {activity_id}...")
     msg = (
         f"🏃 *Activity Synced: {activity_name}*\n\n"
@@ -541,13 +555,13 @@ def _request_rpe(user_id, activity_id, activity_name):
         log.info(f"✅ RPE request sent for {activity_id}")
 
 
-def _trigger_async_historical_backfill(user_id: str):
+def _trigger_async_historical_backfill(user_id: str) -> None:
     """Spawns a background thread to perform the 90-day historical sync."""
     import threading
 
     from src.tools.etl_job import run_etl
 
-    def backfill_task():
+    def backfill_task() -> None:
         try:
             log.info(f"⏳ Background ETL: Starting 90-day backfill for {user_id}...")
             # Perform a deep sync (90 days)

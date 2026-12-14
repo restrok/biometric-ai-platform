@@ -69,7 +69,7 @@ class TrainingPlan(BaseModel):
 
 
 @tool(args_schema=TrainingPlan)
-def upload_training_plan(workouts: list[Workout], user_id: str | None = None):
+def upload_training_plan(workouts: list[Workout], user_id: str | None = None) -> str:
     """Uploads a training plan with support for repeats, distances, and typed targets."""
     log.info(f"📤 Uploading {len(workouts)} workouts via Provider (user: {user_id})...")
 
@@ -99,7 +99,7 @@ class CalendarRange(BaseModel):
 
 
 @tool(args_schema=CalendarRange)
-def clear_calendar(start_date: str, end_date: str, user_id: str | None = None):
+def clear_calendar(start_date: str, end_date: str, user_id: str | None = None) -> str:
     """Clears calendar range for the active provider."""
     log.info(f"🧹 Clearing Calendar from {start_date} to {end_date} (user: {user_id})...")
 
@@ -147,7 +147,7 @@ class WorkoutID(BaseModel):
 
 
 @tool(args_schema=WorkoutID)
-def remove_workout(workout_id: str, user_id: str | None = None):
+def remove_workout(workout_id: str, user_id: str | None = None) -> str:
     """Deletes a specific workout template using the active provider."""
     log.info(f"🗑️ Deleting workout template {workout_id} (user: {user_id})...")
     provider = get_provider(user_id=user_id)
@@ -165,7 +165,7 @@ class WorkoutListInput(BaseModel):
 
 
 @tool(args_schema=WorkoutListInput)
-def list_workouts(user_id: str | None = None):
+def list_workouts(user_id: str | None = None) -> list[dict[str, Any]] | str:
     """Lists all workouts in the user's Garmin library using the official SDK interface."""
     log.info(f"📋 Listing workouts for user: {user_id}...")
     provider = get_provider(user_id=user_id)
@@ -195,7 +195,7 @@ class BatchWorkoutID(BaseModel):
 
 
 @tool(args_schema=BatchWorkoutID)
-def batch_remove_workouts(workout_ids: list[str], user_id: str | None = None):
+def batch_remove_workouts(workout_ids: list[str], user_id: str | None = None) -> str:
     """Deletes multiple workout templates in a single batch operation."""
     log.info(f"🗑️ Batch deleting {len(workout_ids)} workout templates (user: {user_id})...")
     provider = get_provider(user_id=user_id)
@@ -216,7 +216,7 @@ def batch_remove_workouts(workout_ids: list[str], user_id: str | None = None):
 
 
 @tool(args_schema=WorkoutListInput)
-def prune_unused_workouts(user_id: str | None = None):
+def prune_unused_workouts(user_id: str | None = None) -> str:
     """
     Deletes workout templates that are not currently scheduled in the calendar.
     Scans the next 30 days of the calendar to identify active workout IDs.

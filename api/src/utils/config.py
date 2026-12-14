@@ -93,7 +93,7 @@ def set_secret(secret_id: str, payload: str) -> bool:
         return False
 
 
-def setup_environment():
+def setup_environment() -> None:
     """
     Loads environment variables and decodes the AI Studio API Key if necessary.
     Should be called at the entry point of the application or scripts.
@@ -163,7 +163,7 @@ def setup_environment():
             log.info("Successfully loaded GOOGLE_API_KEY from plain text")
 
 
-def get_config():
+def get_config() -> dict[str, str | None]:
     """
     Returns common configuration values.
     """

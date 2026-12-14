@@ -1,14 +1,13 @@
-import os
-import time
-
-"""GCP Cloud-Native Storage Engine implementing Firestore (OLTP) and BigQuery (OLAP + Vector)."""
-
 import hashlib
 import json
 import logging
+import os
+import re
 import secrets
+import time
 import uuid
 from datetime import UTC, date, datetime
+from string import Template
 from typing import Any
 
 import google.cloud.firestore as firestore
@@ -18,6 +17,24 @@ from src.storage.base import StorageEngine
 from src.utils.config import get_config
 
 log = logging.getLogger(__name__)
+
+_BQ_IDENT_PART_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+_BQ_TABLE_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _validate_bq_part(value: str | None, pattern: re.Pattern[str], label: str) -> str:
+    if not value or not pattern.fullmatch(value):
+        raise ValueError(f"Invalid BigQuery {label}: {value!r}")
+    return value
+
+
+def _safe_bq_table_id(
+    project_id: str | None, dataset_id: str | None, table_name: str | None
+) -> str:
+    proj = _validate_bq_part(project_id, _BQ_IDENT_PART_RE, "project_id")
+    ds = _validate_bq_part(dataset_id, _BQ_IDENT_PART_RE, "dataset_id")
+    tbl = _validate_bq_part(table_name, _BQ_TABLE_NAME_RE, "table_name")
+    return f"{proj}.{ds}.{tbl}"
 
 
 class GCPStorageEngine(StorageEngine):
@@ -53,7 +70,7 @@ class GCPStorageEngine(StorageEngine):
         doc_ref = self.db.collection("user_profiles").document(user_id)
         doc = doc_ref.get()
         if getattr(doc, "exists", False):
-            return dict(getattr(doc, "to_dict", lambda: {})() or {})
+            return dict(getattr(doc, "to_dict", dict)() or {})
         return {}
 
     def update_user_profile(self, user_id: str, data: dict[str, Any]) -> None:
@@ -197,37 +214,43 @@ class GCPStorageEngine(StorageEngine):
         self.update_user_profile(user_id, {"latest_health_status": health_data})
 
         # 2. Update BigQuery historical table
-        table_id = f"{self.project_id}.{self.dataset_id}.user_health_status"
-        safe_feeling = str(health_data.get("feeling", "")).replace("'", "''")
-        safe_notes = (
-            str(health_data.get("notes", "")).replace("'", "''")
-            if health_data.get("notes")
+        table_id = _safe_bq_table_id(self.project_id, self.dataset_id, "user_health_status")
+        feeling = str(health_data.get("feeling", ""))
+        notes = str(health_data["notes"]) if health_data.get("notes") else None
+        injury = str(health_data["injury_notes"]) if health_data.get("injury_notes") else None
+        fatigue = (
+            int(health_data["fatigue_level"])
+            if health_data.get("fatigue_level") is not None
             else None
         )
-        safe_injury = (
-            str(health_data.get("injury_notes", "")).replace("'", "''")
-            if health_data.get("injury_notes")
-            else None
-        )
-        fatigue = health_data.get("fatigue_level")
 
-        query = f"""
-            MERGE `{table_id}` T
-            USING (SELECT DATE '{target_date}' as date) S
-            ON T.date = S.date AND T.user_id = '{user_id}'
+        query = Template("""
+            MERGE `$table_id` T
+            USING (SELECT @target_date AS date) S
+            ON T.date = S.date AND T.user_id = @user_id
             WHEN MATCHED THEN
                 UPDATE SET
-                    feeling = '{safe_feeling}',
-                    notes = {f"'{safe_notes}'" if safe_notes else "NULL"},
-                    fatigue_level = {fatigue if fatigue is not None else "NULL"},
-                    injury_notes = {f"'{safe_injury}'" if safe_injury else "NULL"},
+                    feeling = @feeling,
+                    notes = @notes,
+                    fatigue_level = @fatigue_level,
+                    injury_notes = @injury_notes,
                     updated_at = CURRENT_TIMESTAMP()
             WHEN NOT MATCHED THEN
                 INSERT (date, feeling, notes, fatigue_level, injury_notes, updated_at, user_id)
-                VALUES ('{target_date}', '{safe_feeling}', {f"'{safe_notes}'" if safe_notes else "NULL"}, {fatigue if fatigue is not None else "NULL"}, {f"'{safe_injury}'" if safe_injury else "NULL"}, CURRENT_TIMESTAMP(), '{user_id}')
-        """
+                VALUES (@target_date, @feeling, @notes, @fatigue_level, @injury_notes, CURRENT_TIMESTAMP(), @user_id)
+        """).substitute(table_id=table_id)
+        job_config = bigquery.QueryJobConfig(
+            query_parameters=[
+                bigquery.ScalarQueryParameter("target_date", "DATE", target_date),
+                bigquery.ScalarQueryParameter("user_id", "STRING", user_id),
+                bigquery.ScalarQueryParameter("feeling", "STRING", feeling),
+                bigquery.ScalarQueryParameter("notes", "STRING", notes),
+                bigquery.ScalarQueryParameter("fatigue_level", "INT64", fatigue),
+                bigquery.ScalarQueryParameter("injury_notes", "STRING", injury),
+            ]
+        )
         try:
-            self.bq.query(query).result()
+            self.bq.query(query, job_config=job_config).result()
         except Exception as e:
             log.warning(f"⚠️ BigQuery health log failed (non-critical): {e}")
 
@@ -292,17 +315,27 @@ class GCPStorageEngine(StorageEngine):
         start_date: str | None = None,
         end_date: str | None = None,
     ) -> list[dict[str, Any]]:
-        table_id = f"{self.project_id}.{self.dataset_id}.recent_activities"
-        where_clauses = [f"user_id = '{user_id}'"]
+        table_id = _safe_bq_table_id(self.project_id, self.dataset_id, "recent_activities")
+        where_clauses = ["user_id = @user_id"]
+        query_params: list[bigquery.ScalarQueryParameter] = [
+            bigquery.ScalarQueryParameter("user_id", "STRING", user_id),
+            bigquery.ScalarQueryParameter("limit", "INT64", int(limit)),
+            bigquery.ScalarQueryParameter("offset", "INT64", int(offset)),
+        ]
 
         if activity_type:
-            where_clauses.append(f"LOWER(type) = '{activity_type.lower()}'")
+            where_clauses.append("LOWER(type) = @activity_type")
+            query_params.append(
+                bigquery.ScalarQueryParameter("activity_type", "STRING", activity_type.lower())
+            )
         if start_date:
-            where_clauses.append(f"date >= UNIX_SECONDS(TIMESTAMP('{start_date}'))")
+            where_clauses.append("date >= UNIX_SECONDS(TIMESTAMP(@start_date))")
+            query_params.append(bigquery.ScalarQueryParameter("start_date", "STRING", start_date))
         if end_date:
-            where_clauses.append(f"date <= UNIX_SECONDS(TIMESTAMP('{end_date}'))")
+            where_clauses.append("date <= UNIX_SECONDS(TIMESTAMP(@end_date))")
+            query_params.append(bigquery.ScalarQueryParameter("end_date", "STRING", end_date))
 
-        query = f"""
+        query = Template("""
             SELECT
                 CAST(id AS STRING) AS activity_id,
                 user_id,
@@ -324,12 +357,13 @@ class GCPStorageEngine(StorageEngine):
                 pool_length_m,
                 active_lengths,
                 avg_strokes_per_length
-            FROM `{table_id}`
-            WHERE {" AND ".join(where_clauses)}
+            FROM `$table_id`
+            WHERE $where_clause
             ORDER BY date DESC
-            LIMIT {limit} OFFSET {offset}
-        """
-        df = self.bq.query(query).to_dataframe()
+            LIMIT @limit OFFSET @offset
+        """).substitute(table_id=table_id, where_clause=" AND ".join(where_clauses))
+        job_config = bigquery.QueryJobConfig(query_parameters=query_params)
+        df = self.bq.query(query, job_config=job_config).to_dataframe()
         records = df.to_dict(orient="records")
         for r in records:
             if "start_time" in r and r["start_time"] is not None:
@@ -339,19 +373,22 @@ class GCPStorageEngine(StorageEngine):
     def get_activity_telemetry(
         self, activity_id: str, _user_id: str | None = None
     ) -> list[dict[str, Any]]:
-        table_id = f"{self.project_id}.{self.dataset_id}.latest_activity_telemetry"
-        query = f"""
-            SELECT * FROM `{table_id}`
-            WHERE activity_id = '{activity_id}'
+        table_id = _safe_bq_table_id(self.project_id, self.dataset_id, "latest_activity_telemetry")
+        query = Template("""
+            SELECT * FROM `$table_id`
+            WHERE activity_id = @activity_id
             ORDER BY timestamp_ms ASC
-        """
-        df = self.bq.query(query).to_dataframe()
+        """).substitute(table_id=table_id)
+        job_config = bigquery.QueryJobConfig(
+            query_parameters=[bigquery.ScalarQueryParameter("activity_id", "STRING", activity_id)]
+        )
+        df = self.bq.query(query, job_config=job_config).to_dataframe()
         return df.to_dict(orient="records")
 
     def get_daily_physiology(self, user_id: str, days: int = 14) -> list[dict[str, Any]]:
-        physio_table = f"{self.project_id}.{self.dataset_id}.daily_physiology"
-        hrv_table = f"{self.project_id}.{self.dataset_id}.hrv_history"
-        query = f"""
+        physio_table = _safe_bq_table_id(self.project_id, self.dataset_id, "daily_physiology")
+        hrv_table = _safe_bq_table_id(self.project_id, self.dataset_id, "hrv_history")
+        query = Template("""
             SELECT
                 p.user_id,
                 CAST(p.date AS STRING) AS date,
@@ -362,15 +399,21 @@ class GCPStorageEngine(StorageEngine):
                 COALESCE(p.body_battery_end_of_day, 0) AS body_battery_max,
                 p.total_steps,
                 h.avg_hrv AS hrv_rmssd
-            FROM `{physio_table}` p
-            LEFT JOIN `{hrv_table}` h
+            FROM `$physio_table` p
+            LEFT JOIN `$hrv_table` h
                 ON p.user_id = h.user_id AND CAST(p.date AS STRING) = h.date
-            WHERE p.user_id = '{user_id}'
+            WHERE p.user_id = @user_id
             ORDER BY p.date DESC
-            LIMIT {days}
-        """
+            LIMIT @days
+        """).substitute(physio_table=physio_table, hrv_table=hrv_table)
+        job_config = bigquery.QueryJobConfig(
+            query_parameters=[
+                bigquery.ScalarQueryParameter("user_id", "STRING", user_id),
+                bigquery.ScalarQueryParameter("days", "INT64", int(days)),
+            ]
+        )
         try:
-            df = self.bq.query(query).to_dataframe()
+            df = self.bq.query(query, job_config=job_config).to_dataframe()
             records = df.to_dict(orient="records")
             for r in records:
                 if "date" in r and r["date"] is not None:
@@ -378,8 +421,10 @@ class GCPStorageEngine(StorageEngine):
             return records
         except Exception as e:
             log.warning(f"⚠️ Error querying daily physiology with HRV join: {e}")
-            fallback_q = f"SELECT * FROM `{physio_table}` WHERE user_id = '{user_id}' ORDER BY date DESC LIMIT {days}"
-            df = self.bq.query(fallback_q).to_dataframe()
+            fallback_q = Template(
+                "SELECT * FROM `$physio_table` WHERE user_id = @user_id ORDER BY date DESC LIMIT @days"
+            ).substitute(physio_table=physio_table)
+            df = self.bq.query(fallback_q, job_config=job_config).to_dataframe()
             records = df.to_dict(orient="records")
             for r in records:
                 if "date" in r and r["date"] is not None:
@@ -389,43 +434,51 @@ class GCPStorageEngine(StorageEngine):
     def query_macro_load_history(
         self, user_id: str, group_by: str = "weekly", limit_months: int = 6
     ) -> list[dict[str, Any]]:
-        table_id = f"{self.project_id}.{self.dataset_id}.recent_activities"
+        table_id = _safe_bq_table_id(self.project_id, self.dataset_id, "recent_activities")
         time_trunc = (
             "DATE_TRUNC(DATE(TIMESTAMP_SECONDS(date)), WEEK)"
             if group_by == "weekly"
             else "DATE_TRUNC(DATE(TIMESTAMP_SECONDS(date)), MONTH)"
         )
-        query = f"""
+        query = Template("""
             SELECT
-                {time_trunc} AS period,
+                $time_trunc AS period,
                 COUNT(id) AS total_sessions,
                 COALESCE(SUM(distance_m), 0) / 1000.0 AS total_distance_km,
                 COALESCE(SUM(duration_sec), 0) / 3600.0 AS total_hours,
                 0 AS total_trimp,
                 COALESCE(AVG(avg_hr), 0) AS avg_hr
-            FROM `{table_id}`
-            WHERE user_id = '{user_id}' AND DATE(TIMESTAMP_SECONDS(date)) >= DATE_SUB(CURRENT_DATE(), INTERVAL {limit_months} MONTH)
+            FROM `$table_id`
+            WHERE user_id = @user_id AND DATE(TIMESTAMP_SECONDS(date)) >= DATE_SUB(CURRENT_DATE(), INTERVAL @limit_months MONTH)
             GROUP BY period
             ORDER BY period ASC
-        """
-        df = self.bq.query(query).to_dataframe()
+        """).substitute(time_trunc=time_trunc, table_id=table_id)
+        job_config = bigquery.QueryJobConfig(
+            query_parameters=[
+                bigquery.ScalarQueryParameter("user_id", "STRING", user_id),
+                bigquery.ScalarQueryParameter("limit_months", "INT64", int(limit_months)),
+            ]
+        )
+        df = self.bq.query(query, job_config=job_config).to_dataframe()
         return df.to_dict(orient="records")
 
     # --- Vector Search / RAG ---
     def search_knowledge_vectors(
         self, query_vector: list[float], top_k: int = 5
     ) -> list[dict[str, Any]]:
-        table_id = f"{self.project_id}.{self.dataset_id}.{self.knowledge_table}"
-        sql = f"""
+        table_id = _safe_bq_table_id(self.project_id, self.dataset_id, self.knowledge_table)
+        if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 1:
+            raise ValueError(f"top_k must be a positive integer, got: {top_k!r}")
+        sql = Template("""
         SELECT base.content, base.metadata, distance
         FROM VECTOR_SEARCH(
-          TABLE `{table_id}`,
+          TABLE `$table_id`,
           'embedding',
           (SELECT @embedding AS embedding),
-          top_k => {top_k},
+          top_k => $top_k,
           distance_type => 'COSINE'
         )
-        """
+        """).substitute(table_id=table_id, top_k=str(top_k))
         job_config = bigquery.QueryJobConfig(
             query_parameters=[bigquery.ArrayQueryParameter("embedding", "FLOAT64", query_vector)]
         )
@@ -488,8 +541,10 @@ class GCPStorageEngine(StorageEngine):
         # Only query BigQuery as a fallback if Firestore returned nothing
         if not users:
             try:
-                table_id = f"{self.project_id}.{self.dataset_id}.recent_activities"
-                query = f"SELECT DISTINCT user_id FROM `{table_id}`"
+                table_id = _safe_bq_table_id(self.project_id, self.dataset_id, "recent_activities")
+                query = Template("SELECT DISTINCT user_id FROM `$table_id`").substitute(
+                    table_id=table_id
+                )
                 df = self.bq.query(query).to_dataframe()
                 for u in df["user_id"].dropna():
                     users.add(str(u))
@@ -497,8 +552,10 @@ class GCPStorageEngine(StorageEngine):
                 log.warning(f"Could not list users from recent_activities: {e}")
 
             try:
-                table_id = f"{self.project_id}.{self.dataset_id}.daily_physiology"
-                query = f"SELECT DISTINCT user_id FROM `{table_id}`"
+                table_id = _safe_bq_table_id(self.project_id, self.dataset_id, "daily_physiology")
+                query = Template("SELECT DISTINCT user_id FROM `$table_id`").substitute(
+                    table_id=table_id
+                )
                 df = self.bq.query(query).to_dataframe()
                 for u in df["user_id"].dropna():
                     users.add(str(u))
@@ -521,15 +578,15 @@ class GCPStorageEngine(StorageEngine):
         """Checks if an alert has already been dispatched with this idempotency key.
         Always filters by data_date to leverage BigQuery partition pruning (Free-tier restriction).
         """
-        table_id = f"{self.project_id}.{self.dataset_id}.alert_dispatch_log"
+        table_id = _safe_bq_table_id(self.project_id, self.dataset_id, "alert_dispatch_log")
         if data_date is not None:
             date_str = str(data_date)[:10]
-            query = f"""
+            query = Template("""
                 SELECT 1
-                FROM `{table_id}`
+                FROM `$table_id`
                 WHERE data_date = @data_date AND alert_key = @alert_key
                 LIMIT 1
-            """
+            """).substitute(table_id=table_id)
             job_config = bigquery.QueryJobConfig(
                 query_parameters=[
                     bigquery.ScalarQueryParameter("data_date", "DATE", date_str),
@@ -537,12 +594,12 @@ class GCPStorageEngine(StorageEngine):
                 ]
             )
         else:
-            query = f"""
+            query = Template("""
                 SELECT 1
-                FROM `{table_id}`
+                FROM `$table_id`
                 WHERE data_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY) AND alert_key = @alert_key
                 LIMIT 1
-            """
+            """).substitute(table_id=table_id)
             job_config = bigquery.QueryJobConfig(
                 query_parameters=[
                     bigquery.ScalarQueryParameter("alert_key", "STRING", alert_key),
@@ -566,7 +623,7 @@ class GCPStorageEngine(StorageEngine):
         sent_at: Any = None,
     ) -> None:
         """Records a dispatched alert into alert_dispatch_log using DML INSERT (free tier compliant)."""
-        table_id = f"{self.project_id}.{self.dataset_id}.alert_dispatch_log"
+        table_id = _safe_bq_table_id(self.project_id, self.dataset_id, "alert_dispatch_log")
         date_str = str(data_date)[:10]
         if sent_at is None:
             ts_str: str = datetime.now(UTC).isoformat()
@@ -575,10 +632,10 @@ class GCPStorageEngine(StorageEngine):
         else:
             ts_str = str(sent_at)
 
-        query = f"""
-            INSERT INTO `{table_id}` (alert_key, alert_type, data_date, payload_hash, sent_at, channel, user_id)
+        query = Template("""
+            INSERT INTO `$table_id` (alert_key, alert_type, data_date, payload_hash, sent_at, channel, user_id)
             VALUES (@alert_key, @alert_type, @data_date, @payload_hash, @sent_at, @channel, @user_id)
-        """
+        """).substitute(table_id=table_id)
         job_config = bigquery.QueryJobConfig(
             query_parameters=[
                 bigquery.ScalarQueryParameter("alert_key", "STRING", alert_key),

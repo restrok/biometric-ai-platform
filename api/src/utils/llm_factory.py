@@ -1,11 +1,21 @@
+import logging
 import os
+from typing import Any
 
+from google import genai
+from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
+from src.utils.config import setup_environment
 
-def get_chat_model(model_name: str, temperature: float = 0, **kwargs):
+log = logging.getLogger(__name__)
+
+
+def get_chat_model(
+    model_name: str, temperature: float = 0, **kwargs: Any
+) -> ChatGoogleGenerativeAI | ChatOpenAI:
     """
     Modular factory to switch between Google AI Studio and the local Gemini CLI Proxy.
     """
@@ -68,3 +78,23 @@ def get_chat_model(model_name: str, temperature: float = 0, **kwargs):
         temperature=temperature,
         **kwargs,
     )
+
+
+@tool
+def list_available_models() -> list[str]:
+    """List all available models in the Google GenAI API.
+
+    Useful for diagnostics when a specific model version is deprecated or unavailable.
+    """
+    setup_environment()
+    api_key = os.environ.get("GOOGLE_API_KEY")
+    if not api_key:
+        return ["Error: GOOGLE_API_KEY not found in environment."]
+
+    try:
+        client = genai.Client(api_key=api_key)
+        models = client.models.list()
+        return [m.name.replace("models/", "") for m in models if m.name]
+    except Exception as e:
+        log.error(f"Failed to list models: {e}")
+        return [f"Error listing models: {e!s}"]

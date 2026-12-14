@@ -85,6 +85,8 @@ def execute_exploratory_query(sql: str, user_id: str) -> str:
     config = get_config()
     pid = config.get("project_id")
     ds = config.get("dataset_id")
+    if not pid or not ds:
+        return "Error: GOOGLE_CLOUD_PROJECT or BIGQUERY_DATASET is not configured."
 
     # 1. Basic Security Validation (Redundant to IAM but good for LLM feedback)
     forbidden = ["INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "TRUNCATE", "MERGE"]
@@ -142,6 +144,8 @@ def execute_exploratory_query_dry_run(sql: str, user_id: str) -> str:
     config = get_config()
     pid = config.get("project_id")
     ds = config.get("dataset_id")
+    if not pid or not ds:
+        return "Error: GOOGLE_CLOUD_PROJECT or BIGQUERY_DATASET is not configured."
 
     try:
         client = get_bq_client(pid)
@@ -181,6 +185,8 @@ def get_bigquery_schema() -> str:
     config = get_config()
     pid = config.get("project_id")
     ds = config.get("dataset_id")
+    if not pid or not ds:
+        return json.dumps({"error": "GOOGLE_CLOUD_PROJECT or BIGQUERY_DATASET is not configured."})
 
     schema_info: dict[str, Any] = {"dataset_id": ds}
     client = get_bq_client(pid)

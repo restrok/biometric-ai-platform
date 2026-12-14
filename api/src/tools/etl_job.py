@@ -1,12 +1,13 @@
-import tempfile
-
 """Incremental Biometric Sync (ETL) from Garmin to BigQuery."""
 
 import logging
 import os
+import re
 import statistics
+import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from string import Template
 from typing import Any
 
 import google.cloud.bigquery as bigquery
@@ -37,9 +38,36 @@ if not PROJECT_ID or not BUCKET_NAME:
         "GOOGLE_CLOUD_PROJECT or DATALAKE_BUCKET not set. Cloud ETL requires these variables."
     )
 
+_SQL_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_BQ_IDENT_PART_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+
+
+def _validate_sql_identifier(name: str, label: str = "identifier") -> str:
+    if not name or not _SQL_IDENT_RE.fullmatch(name):
+        raise ValueError(f"Invalid SQL {label}: {name!r}")
+    return name
+
+
+def _safe_bq_table_id(project_id: str | None, dataset_id: str | None, table_name: str) -> str:
+    if not project_id or not _BQ_IDENT_PART_RE.fullmatch(project_id):
+        raise ValueError(f"Invalid BigQuery project_id: {project_id!r}")
+    if not dataset_id or not _BQ_IDENT_PART_RE.fullmatch(dataset_id):
+        raise ValueError(f"Invalid BigQuery dataset_id: {dataset_id!r}")
+    tbl = _validate_sql_identifier(table_name, "table_name")
+    return f"{project_id}.{dataset_id}.{tbl}"
+
+
+def _to_duckdb_param(val: Any) -> Any:
+    if isinstance(val, pd.Timestamp):
+        return val.to_pydatetime()
+    if hasattr(val, "item"):
+        return val.item()
+    return val
+
 
 def get_last_sync_date(table_name: str, user_id: str | None = None) -> pd.Timestamp | None:
     """Queries BigQuery or local DuckDB to find the latest date stored in a table."""
+    safe_table = _validate_sql_identifier(table_name, "table_name")
     if os.getenv("STORAGE_MODE") == "local":
         try:
             from src.storage.factory import get_storage_engine
@@ -54,51 +82,60 @@ def get_last_sync_date(table_name: str, user_id: str | None = None) -> pd.Timest
             try:
                 row_cnt = conn.execute(
                     "SELECT count(*) FROM information_schema.tables WHERE table_name = ?",
-                    [table_name],
+                    [safe_table],
                 ).fetchone()
                 exists = bool(row_cnt and row_cnt[0] > 0)
                 if exists:
-                    cols = [c[0].lower() for c in conn.execute(f"DESCRIBE {table_name}").fetchall()]
+                    describe_sql = Template("DESCRIBE $table").substitute(table=safe_table)
+                    cols = [c[0].lower() for c in conn.execute(describe_sql).fetchall()]
                     date_col = (
                         "date"
                         if "date" in cols
                         else ("start_time" if "start_time" in cols else None)
                     )
                     if date_col:
-                        where = (
-                            f"WHERE user_id = '{user_id}'" if user_id and "user_id" in cols else ""
-                        )
-                        res = conn.execute(
-                            f"SELECT MAX({date_col}) FROM {table_name} {where}"
-                        ).fetchone()
+                        if user_id and "user_id" in cols:
+                            max_sql = Template(
+                                "SELECT MAX($col) FROM $table WHERE user_id = ?"
+                            ).substitute(col=date_col, table=safe_table)
+                            res = conn.execute(max_sql, [user_id]).fetchone()
+                        else:
+                            max_sql = Template("SELECT MAX($col) FROM $table").substitute(
+                                col=date_col, table=safe_table
+                            )
+                            res = conn.execute(max_sql).fetchone()
                         if res and res[0]:
                             return pd.to_datetime(res[0])
             finally:
                 conn.close()
         except Exception as e:
-            log.debug(f"Could not query local DuckDB last sync date for {table_name}: {e}")
+            log.debug(f"Could not query local DuckDB last sync date for {safe_table}: {e}")
         return None
 
     if not PROJECT_ID:
         return None
 
     client = bigquery.Client(project=PROJECT_ID)
-    table_id = f"{PROJECT_ID}.{DATASET_NAME}.{table_name}"
+    table_id = _safe_bq_table_id(PROJECT_ID, DATASET_NAME, safe_table)
     try:
-        query_params = []
-        where_clause = ""
+        query_params: list[bigquery.ScalarQueryParameter] = []
         if user_id:
-            where_clause = "WHERE user_id = @user_id"
+            query = Template(
+                "SELECT MAX(date) as last_date FROM `$table_id` WHERE user_id = @user_id"
+            ).substitute(table_id=table_id)
             query_params.append(bigquery.ScalarQueryParameter("user_id", "STRING", user_id))
+        else:
+            query = Template("SELECT MAX(date) as last_date FROM `$table_id`").substitute(
+                table_id=table_id
+            )
 
-        query = f"SELECT MAX(date) as last_date FROM `{table_id}` {where_clause}"
         job_config = bigquery.QueryJobConfig(query_parameters=query_params)
         results = client.query(query, job_config=job_config).result()
         row = next(results)
         if row.last_date:
             return pd.to_datetime(row.last_date)
     except Exception:
-        log.info(f"Table {table_name} not found or empty (user: {user_id}). Starting from scratch.")
+        log.info(f"Table {safe_table} not found or empty (user: {user_id}). Starting from scratch.")
     return None
 
 
@@ -127,54 +164,72 @@ def _upsert_to_local_storage(
         engine, "duckdb_path", os.getenv("LOCAL_DUCKDB_PATH", "/app/data/biometric.duckdb")
     )
 
+    safe_table = _validate_sql_identifier(table_name, "table_name")
     conn = duckdb.connect(duckdb_path)
     try:
         conn.register("_temp_incoming", df)
         row_cnt = conn.execute(
-            "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [table_name]
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [safe_table]
         ).fetchone()
         exists = bool(row_cnt and row_cnt[0] > 0)
         if not exists:
-            conn.execute(f"CREATE TABLE {table_name} AS SELECT * FROM _temp_incoming")
-            log.info(f"Created local DuckDB table '{table_name}' with {len(df)} rows.")
+            create_sql = Template("CREATE TABLE $table AS SELECT * FROM _temp_incoming").substitute(
+                table=safe_table
+            )
+            conn.execute(create_sql)
+            log.info(f"Created local DuckDB table '{safe_table}' with {len(df)} rows.")
         else:
-            existing_cols = [
-                c[0].lower() for c in conn.execute(f"DESCRIBE {table_name}").fetchall()
-            ]
+            describe_sql = Template("DESCRIBE $table").substitute(table=safe_table)
+            existing_cols = [c[0].lower() for c in conn.execute(describe_sql).fetchall()]
             keys = [unique_key] if isinstance(unique_key, str) else list(unique_key)
-            key_cols = [k for k in keys if k.lower() in existing_cols and k in df.columns]
+            key_cols = [
+                _validate_sql_identifier(k, "column")
+                for k in keys
+                if k.lower() in existing_cols and k in df.columns
+            ]
 
             if key_cols:
-                where_clauses = []
+                clause_entries: list[tuple[str, list[Any]]] = []
                 for _, row in df.iterrows():
-                    parts = []
+                    parts: list[str] = []
+                    row_params: list[Any] = []
                     for k in key_cols:
                         val = row[k]
                         if pd.isna(val):
                             continue
-                        if isinstance(val, int | float):
-                            parts.append(f"{k} = {val}")
-                        else:
-                            parts.append(f"{k} = '{val}'")
+                        parts.append(f"{k} = ?")
+                        row_params.append(_to_duckdb_param(val))
                     if user_id and "user_id" in existing_cols:
-                        parts.append(f"user_id = '{user_id}'")
+                        parts.append("user_id = ?")
+                        row_params.append(user_id)
                     if parts:
-                        where_clauses.append(f"({' AND '.join(parts)})")
-                if where_clauses:
-                    del_sql = f"DELETE FROM {table_name} WHERE {' OR '.join(where_clauses[:500])}"
+                        clause_entries.append((f"({' AND '.join(parts)})", row_params))
+                for i in range(0, len(clause_entries), 500):
+                    batch = clause_entries[i : i + 500]
+                    batch_clauses = [entry[0] for entry in batch]
+                    batch_params: list[Any] = [p for entry in batch for p in entry[1]]
+                    del_sql = Template("DELETE FROM $table WHERE $where_clause").substitute(
+                        table=safe_table,
+                        where_clause=" OR ".join(batch_clauses),
+                    )
                     try:
-                        conn.execute(del_sql)
+                        conn.execute(del_sql, batch_params)
                     except Exception as e:
                         log.debug(f"DuckDB delete before upsert failed: {e}")
 
-            matching_cols = [c for c in df.columns if c.lower() in existing_cols]
+            matching_cols = [
+                _validate_sql_identifier(str(c), "column")
+                for c in df.columns
+                if str(c).lower() in existing_cols
+            ]
             if matching_cols:
                 cols_str = ", ".join(matching_cols)
-                conn.execute(
-                    f"INSERT INTO {table_name} ({cols_str}) SELECT {cols_str} FROM _temp_incoming"
-                )
+                insert_sql = Template(
+                    "INSERT INTO $table ($cols) SELECT $cols FROM _temp_incoming"
+                ).substitute(table=safe_table, cols=cols_str)
+                conn.execute(insert_sql)
     except Exception as e:
-        log.warning(f"DuckDB local sync warning for {table_name}: {e}")
+        log.warning(f"DuckDB local sync warning for {safe_table}: {e}")
     finally:
         conn.close()
 
@@ -301,8 +356,9 @@ def upsert_to_bq(
     if user_id:
         df["user_id"] = user_id
 
+    safe_table = _validate_sql_identifier(table_name, "table_name")
     client = bigquery.Client(project=PROJECT_ID)
-    target_table_id = f"{PROJECT_ID}.{DATASET_NAME}.{table_name}"
+    target_table_id = _safe_bq_table_id(PROJECT_ID, DATASET_NAME, safe_table)
 
     # 0. Align types with target table to avoid schema mismatches
     try:
@@ -336,8 +392,8 @@ def upsert_to_bq(
     except Exception as e:
         log.warning(f"Could not align types for {table_name} (might be a new table): {e}")
 
-    staging_table_name = f"{table_name}_staging_{int(datetime.now().timestamp())}"
-    staging_table_id = f"{PROJECT_ID}.{DATASET_NAME}.{staging_table_name}"
+    staging_table_name = f"{safe_table}_staging_{int(datetime.now().timestamp())}"
+    staging_table_id = _safe_bq_table_id(PROJECT_ID, DATASET_NAME, staging_table_name)
 
     try:
         # 1. Load data to staging table
@@ -362,8 +418,9 @@ def upsert_to_bq(
             log.warning(f"Schema sync for {table_name} failed: {e}. Attempting MERGE anyway.")
 
         # 3. Perform MERGE
-        cols = [field.name for field in staging_table.schema]
-        keys = [unique_key] if isinstance(unique_key, str) else list(unique_key)
+        cols = [_validate_sql_identifier(field.name, "column") for field in staging_table.schema]
+        raw_keys = [unique_key] if isinstance(unique_key, str) else list(unique_key)
+        keys = [_validate_sql_identifier(k, "key") for k in raw_keys]
         exclude_update_keys = set(keys + ["user_id"])
 
         # Fetch target schema map
@@ -398,15 +455,22 @@ def upsert_to_bq(
             on_conditions.append("T.`user_id` = S.`user_id`")
         on_clause = " AND ".join(on_conditions)
 
-        merge_query = f"""
-            MERGE `{target_table_id}` T
-            USING `{staging_table_id}` S
-            ON {on_clause}
+        merge_query = Template("""
+            MERGE `$target_table_id` T
+            USING `$staging_table_id` S
+            ON $on_clause
             WHEN MATCHED THEN
-                UPDATE SET {update_set}
+                UPDATE SET $update_set
             WHEN NOT MATCHED THEN
-                INSERT ({insert_cols}) VALUES ({insert_values})
-        """
+                INSERT ($insert_cols) VALUES ($insert_values)
+        """).substitute(
+            target_table_id=target_table_id,
+            staging_table_id=staging_table_id,
+            on_clause=on_clause,
+            update_set=update_set,
+            insert_cols=insert_cols,
+            insert_values=insert_values,
+        )
 
         client.query(merge_query).result()
         log.info(
@@ -487,15 +551,18 @@ def get_current_user_metrics(user_id: str | None = None) -> tuple[int | None, in
             return None, None
 
     client = bigquery.Client(project=PROJECT_ID)
-    table_id = f"{PROJECT_ID}.{DATASET_NAME}.user_profile"
+    table_id = _safe_bq_table_id(PROJECT_ID, DATASET_NAME, "user_profile")
     try:
-        query_params = []
-        where_clause = ""
+        query_params: list[bigquery.ScalarQueryParameter] = []
         if user_id:
-            where_clause = "WHERE user_id = @user_id"
+            query = Template(
+                "SELECT max_hr, resting_hr FROM `$table_id` WHERE user_id = @user_id LIMIT 1"
+            ).substitute(table_id=table_id)
             query_params.append(bigquery.ScalarQueryParameter("user_id", "STRING", user_id))
-
-        query = f"SELECT max_hr, resting_hr FROM `{table_id}` {where_clause} LIMIT 1"
+        else:
+            query = Template("SELECT max_hr, resting_hr FROM `$table_id` LIMIT 1").substitute(
+                table_id=table_id
+            )
         job_config = bigquery.QueryJobConfig(query_parameters=query_params)
         results = client.query(query, job_config=job_config).result()
         row = next(results)
@@ -979,11 +1046,12 @@ def run_etl(
     if status:
         if status.vo2max is None and os.getenv("STORAGE_MODE") != "local" and PROJECT_ID:
             try:
-                query = (
-                    f"SELECT vo2max FROM `{PROJECT_ID}.{DATASET_NAME}.recent_activities` "
-                    f"WHERE vo2max IS NOT NULL AND user_id = @user_id "
-                    f"ORDER BY date DESC LIMIT 1"
-                )
+                recent_table_id = _safe_bq_table_id(PROJECT_ID, DATASET_NAME, "recent_activities")
+                query = Template(
+                    "SELECT vo2max FROM `$table_id` "
+                    "WHERE vo2max IS NOT NULL AND user_id = @user_id "
+                    "ORDER BY date DESC LIMIT 1"
+                ).substitute(table_id=recent_table_id)
                 job_config = bigquery.QueryJobConfig(
                     query_parameters=[
                         bigquery.ScalarQueryParameter("user_id", "STRING", user_id),
@@ -1101,12 +1169,15 @@ def run_etl(
             if os.getenv("STORAGE_MODE") != "local" and PROJECT_ID:
                 try:
                     bq_client = bigquery.Client(project=PROJECT_ID)
-                    delete_query = f"""
-                        DELETE FROM `{PROJECT_ID}.{DATASET_NAME}.scheduled_workouts`
+                    workouts_table_id = _safe_bq_table_id(
+                        PROJECT_ID, DATASET_NAME, "scheduled_workouts"
+                    )
+                    delete_query = Template("""
+                        DELETE FROM `$table_id`
                         WHERE user_id = @user_id
                         AND date >= @start_date
                         AND date <= @end_date
-                    """
+                    """).substitute(table_id=workouts_table_id)
                     job_config = bigquery.QueryJobConfig(
                         query_parameters=[
                             bigquery.ScalarQueryParameter("user_id", "STRING", user_id),

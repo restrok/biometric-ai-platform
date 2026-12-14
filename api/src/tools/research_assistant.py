@@ -2,6 +2,7 @@ import logging
 import os
 
 from google.cloud import bigquery
+from langchain_core.embeddings import Embeddings
 from langchain_core.tools import tool
 
 from src.utils.config import get_config, setup_environment
@@ -20,7 +21,7 @@ if not PROJECT_ID:
     log.error("GOOGLE_CLOUD_PROJECT environment variable is not set. BigQuery tools will fail.")
 
 
-def get_embeddings_model():
+def get_embeddings_model() -> Embeddings:
     """Returns local OpenAI-compatible embeddings (nomic-embed-text, 768 dims) if configured, else Google fallback."""
     embedding_base_url = os.getenv("EMBEDDING_BASE_URL", "http://localhost:11434/v1")
     embedding_model = os.getenv("EMBEDDING_MODEL", "nomic-embed-text")
