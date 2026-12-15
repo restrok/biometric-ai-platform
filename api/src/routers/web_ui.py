@@ -217,13 +217,13 @@ def _sanitize_for_json(data: Any) -> Any:
 
 
 @router.get("/setup", response_class=HTMLResponse)
-async def setup_page():
+async def setup_page() -> HTMLResponse:
     """Renders the single-port onboarding setup wizard."""
     return HTMLResponse(content=get_template("setup.html"))
 
 
 @router.post("/setup/save")
-async def save_setup(payload: SetupConfigPayload):
+async def save_setup(payload: SetupConfigPayload) -> dict[str, Any]:
     """Initializes athlete profile, encrypts tokens, and optionally seeds demo data."""
     engine = get_storage_engine(mode="local" if payload.storage_mode == "local" else "gcp")
     vault = get_vault()
@@ -331,7 +331,7 @@ async def save_setup(payload: SetupConfigPayload):
 
 
 @router.get("/setup/system")
-async def get_system_setup():
+async def get_system_setup() -> dict[str, Any]:
     """Returns current active system configuration."""
     provider = os.getenv("LLM_PROVIDER", "ollama")
     model = os.getenv("CORE_MODEL_NAME") or os.getenv("LLM_MODEL", "deepseek-v4.1-flash")
@@ -365,7 +365,7 @@ async def get_system_setup():
 
 
 @router.post("/setup/system/save")
-async def save_system_setup(payload: SystemConfigPayload):
+async def save_system_setup(payload: SystemConfigPayload) -> dict[str, Any]:
     """Saves system-level infrastructure configuration persistently."""
     persistent_cfg: dict[str, Any] = {
         "STORAGE_MODE": payload.storage_mode,
@@ -428,7 +428,7 @@ async def save_system_setup(payload: SystemConfigPayload):
 
 
 @router.post("/setup/api-key")
-async def generate_api_key_endpoint(payload: ApiKeyRequest):
+async def generate_api_key_endpoint(payload: ApiKeyRequest) -> dict[str, Any]:
     """Generates an API key for the athlete to use with MCP or external tools."""
     engine = get_storage_engine()
     raw_key = engine.create_api_key(payload.user_id, name=payload.name)
@@ -451,7 +451,7 @@ async def generate_api_key_endpoint(payload: ApiKeyRequest):
 
 
 @router.get("/athletes/{user_id}/status")
-async def get_athlete_status(user_id: str):
+async def get_athlete_status(user_id: str) -> dict[str, Any]:
     """Returns biometric connection and vault token status for a specific athlete."""
     vault = get_vault()
     engine = get_storage_engine()
@@ -475,7 +475,7 @@ async def get_athlete_status(user_id: str):
 async def delete_athlete_endpoint(
     user_id: str | None = None,
     payload: DeleteAthletePayload | None = None,
-):
+) -> dict[str, Any]:
     """Deletes an athlete and all associated data from DuckDB, SQLite, and Vault."""
     target_user = user_id or (payload.user_id if payload else None)
     if not target_user:
@@ -491,7 +491,7 @@ class GarminExchangePayload(BaseModel):
 
 
 @router.post("/auth/garmin/exchange")
-async def exchange_garmin_ticket_endpoint(payload: GarminExchangePayload):
+async def exchange_garmin_ticket_endpoint(payload: GarminExchangePayload) -> dict[str, Any]:
     """Exchanges an SSO ticket from sso.garmin.com for OAuth tokens and stores them in LocalSecureVault."""
     ticket_match = re.search(r"(ST-[A-Za-z0-9\-]+)", payload.ticket_or_url.strip())
     if not ticket_match:
@@ -529,12 +529,12 @@ async def exchange_garmin_ticket_endpoint(payload: GarminExchangePayload):
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-@router.get("/auth/google/login")
+@router.get("/auth/google/login", response_model=None)
 async def google_auth_login(
     request: Request,
     user_id: str = Query("athlete_1", description="Target athlete or tenant user ID"),
     client_id: str | None = Query(None, description="Optional Google OAuth Client ID"),
-):
+) -> dict[str, str] | RedirectResponse:
     """Initiates Google Health OAuth 2.0 PKCE authorization flow."""
     from fitbit_training_toolkit_sdk.auth.google_auth import GoogleHealthOAuthClient
 
@@ -581,12 +581,12 @@ async def google_auth_login(
     return RedirectResponse(url=auth_url, status_code=307)
 
 
-@router.get("/auth/google/callback")
+@router.get("/auth/google/callback", response_model=None)
 async def google_auth_callback(
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
-):
+) -> HTMLResponse | RedirectResponse:
     """Handles OAuth 2.0 PKCE callback and token exchange from accounts.google.com."""
     from fitbit_training_toolkit_sdk.auth.google_auth import GoogleHealthOAuthClient
 
@@ -685,12 +685,12 @@ async def google_auth_callback(
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-@router.get("/auth/fitbit/login")
+@router.get("/auth/fitbit/login", response_model=None)
 async def fitbit_auth_login(
     request: Request,
     user_id: str = Query("athlete_1", description="Target athlete or tenant user ID"),
     client_id: str | None = Query(None, description="Optional Fitbit OAuth Client ID"),
-):
+) -> dict[str, str] | RedirectResponse:
     """Initiates Fitbit Web API OAuth 2.0 PKCE authorization flow."""
     from fitbit_training_toolkit_sdk.auth.pkce import generate_pkce_pair, get_authorization_url
 
@@ -723,12 +723,12 @@ async def fitbit_auth_login(
     return RedirectResponse(url=auth_url, status_code=307)
 
 
-@router.get("/auth/fitbit/callback")
+@router.get("/auth/fitbit/callback", response_model=None)
 async def fitbit_auth_callback(
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
-):
+) -> HTMLResponse | RedirectResponse:
     """Handles OAuth 2.0 PKCE callback and token exchange from fitbit.com."""
     from fitbit_training_toolkit_sdk.auth.pkce import exchange_code_for_token
 
@@ -810,14 +810,14 @@ def invalidate_dashboard_cache(user_id: str | None = None) -> None:
 
 
 @router.post("/dashboard/cache/invalidate")
-async def invalidate_dashboard_cache_endpoint(user_id: str | None = None):
+async def invalidate_dashboard_cache_endpoint(user_id: str | None = None) -> dict[str, str]:
     """Explicitly purges in-memory dashboard telemetry cache."""
     invalidate_dashboard_cache(user_id)
     return {"status": "ok", "message": f"Cache invalidated for user: {user_id or 'all'}"}
 
 
 @router.get("/dashboard/users")
-async def dashboard_users():
+async def dashboard_users() -> dict[str, Any]:
     """Returns list of all active registered athletes/users."""
     engine = get_storage_engine()
     users = engine.list_users()
@@ -825,7 +825,7 @@ async def dashboard_users():
 
 
 @router.get("/dashboard", response_class=HTMLResponse)
-async def dashboard_page(user_id: str | None = None):
+async def dashboard_page(user_id: str | None = None) -> HTMLResponse:
     """Renders the dark-mode sports performance dashboard."""
     engine = get_storage_engine()
     users = engine.list_users()
@@ -837,7 +837,7 @@ async def dashboard_page(user_id: str | None = None):
 
 
 @router.get("/dashboard/data")
-async def dashboard_data(user_id: str | None = None, force: bool = False):
+async def dashboard_data(user_id: str | None = None, force: bool = False) -> dict[str, Any]:
     """Returns biometric summary JSON payload for the dashboard, fetching sources in parallel."""
     from concurrent.futures import ThreadPoolExecutor
 
@@ -901,13 +901,13 @@ async def dashboard_data(user_id: str | None = None, force: bool = False):
 
 
 @router.post("/athletes/{user_id}/sync")
-async def trigger_athlete_sync(user_id: str, days_back: int = 7):
+async def trigger_athlete_sync(user_id: str, days_back: int = 7) -> dict[str, Any]:
     """Triggers an incremental background biometric sync for the athlete."""
     import threading
 
     from src.tools.etl_job import run_etl
 
-    def _sync():
+    def _sync() -> None:
         try:
             _dashboard_cache.pop(user_id, None)
             log.info(f"🔄 Direct UI sync started for athlete {user_id} (days_back={days_back})...")
@@ -978,7 +978,7 @@ DEFAULT_DASHBOARD_LAYOUT: dict[str, Any] = {
 
 
 @router.get("/athletes/{user_id}/dashboard-layout")
-async def get_athlete_dashboard_layout(user_id: str):
+async def get_athlete_dashboard_layout(user_id: str) -> dict[str, Any]:
     """Returns the customized dashboard layout for a specific athlete."""
     engine = get_storage_engine()
     profile = engine.get_user_profile(user_id) or {}
@@ -1019,7 +1019,7 @@ async def get_athlete_dashboard_layout(user_id: str):
 
 
 @router.post("/athletes/{user_id}/dashboard-layout")
-async def save_athlete_dashboard_layout(user_id: str, payload: dict[str, Any]):
+async def save_athlete_dashboard_layout(user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Persists a personalized dashboard widget layout for a specific athlete."""
     engine = get_storage_engine()
     raw_order = payload.get("order", DEFAULT_DASHBOARD_LAYOUT["order"])

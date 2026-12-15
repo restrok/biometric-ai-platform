@@ -21,11 +21,11 @@ from src.utils.physiology import (
 log = logging.getLogger(__name__)
 
 # Cache clients per project to reduce initialization overhead
-_bq_clients: dict[str, bigquery.Client] = {}
+_bq_clients: dict[str | None, bigquery.Client] = {}
 _storage_clients: dict[str, storage.Client] = {}
 
 
-def get_bq_client(project_id: str) -> bigquery.Client:
+def get_bq_client(project_id: str | None) -> bigquery.Client:
     """Gets or creates a BigQuery client for the given project ID."""
     global _bq_clients
     if project_id not in _bq_clients:
@@ -44,7 +44,7 @@ def get_storage_client(project_id: str) -> storage.Client:
 async def save_to_gcs(project_id: str, bucket_name: str, file_name: str, content: str) -> str:
     """Sube el reporte a un bucket de GCS de forma asíncrona y genera una Signed URL."""
 
-    def _upload():
+    def _upload() -> str:
         from datetime import timedelta
 
         client = get_storage_client(project_id)
@@ -213,7 +213,7 @@ async def generate_historical_report(
     if not pid:
         return json.dumps({"error": "GOOGLE_CLOUD_PROJECT not set."})
 
-    def _execute_query():
+    def _execute_query() -> pd.DataFrame:
         client = get_bq_client(pid)
         query = f"""
             SELECT

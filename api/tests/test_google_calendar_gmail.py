@@ -179,7 +179,8 @@ def test_vault_encrypted_storage_and_separation(temp_vault):
     retrieved_cal = load_tokens_from_vault("google_calendar", user_id, vault=temp_vault)
     retrieved_gmail = load_tokens_from_vault("google_gmail", user_id, vault=temp_vault)
 
-    assert retrieved_cal is not None and retrieved_gmail is not None
+    assert retrieved_cal is not None
+    assert retrieved_gmail is not None
     assert retrieved_cal["access_token"] == "cal-access"
     assert retrieved_gmail["access_token"] == "gmail-access"
 
@@ -463,6 +464,8 @@ def test_cli_parse_code_from_input():
 
 def test_vault_path_resolution_container_fallback(tmp_path, monkeypatch):
     """Verifies that if LOCAL_STORAGE_DIR is set to /app/data on host, it falls back without Errno 13."""
+    monkeypatch.delenv("VAULT_DIR", raising=False)
+    monkeypatch.delenv("BIOMETRIC_DATA_DIR", raising=False)
     monkeypatch.setenv("LOCAL_STORAGE_DIR", "/app/data")
     monkeypatch.setenv("HOST_DATA_DIR", str(tmp_path / "host_data"))
     vault = LocalSecureVault()

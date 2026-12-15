@@ -4,6 +4,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from typing import Any, Literal, cast
 
@@ -24,7 +25,7 @@ log_level = getattr(logging, log_level_name, logging.INFO)
 class JsonFormatter(logging.Formatter):
     """Custom formatter to output logs in JSON format for machine analysis."""
 
-    def format(self, record):
+    def format(self, record: logging.LogRecord) -> str:
         log_record = {
             "timestamp": self.formatTime(record, self.datefmt),
             "level": record.levelname,
@@ -53,7 +54,7 @@ log = logging.getLogger("api")
 log.info(f"🚀 Logging initialized | Level: {log_level_name} | TZ: {os.getenv('TZ', 'UTC')}")
 
 
-async def heartbeat_loop():
+async def heartbeat_loop() -> None:
     """Simple background task to prove the API is alive in the logs."""
     while True:
         log.info("💓 Heartbeat: Biometric AI API is active and listening")
@@ -76,12 +77,12 @@ from src.utils.telemetry import get_langfuse_callback, init_otel
 
 # --- Background Scheduler ---
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     Handles application startup and shutdown events.
     """
 
-    async def refresh_loop():
+    async def refresh_loop() -> None:
         # Initial delay to let the system start up
         await asyncio.sleep(5)
         while True:
@@ -100,7 +101,7 @@ async def lifespan(app: FastAPI):
             # Wait for 2 hours between refreshes
             await asyncio.sleep(2 * 3600)
 
-    def run_proactive_scheduler():
+    def run_proactive_scheduler() -> None:
         """Background loop to trigger proactive analysis at a specific local hour."""
         while True:
             try:
@@ -206,12 +207,12 @@ class OpenAICompletionResponse(BaseModel):
 
 
 @app.get("/health")
-async def health():
+async def health() -> dict[str, Any]:
     return {"status": "ok", "timestamp": time.time()}
 
 
 @app.post("/profile/zones", tags=["User Profile"])
-async def update_zones(zones: ZoneUpdate):
+async def update_zones(zones: ZoneUpdate) -> dict[str, Any]:
     """
     Updates the user's custom heart rate zones.
     """
@@ -223,7 +224,7 @@ async def update_zones(zones: ZoneUpdate):
 
 
 @app.post("/sync", tags=["ETL"])
-async def trigger_sync(user_id: str = "default_user", days_back: int = 3):
+async def trigger_sync(user_id: str = "default_user", days_back: int = 3) -> dict[str, Any]:
     """
     Manually triggers a biometric sync for a specific user.
     """
@@ -244,7 +245,7 @@ class DirectChatPayload(BaseModel):
 async def direct_chat(
     payload: DirectChatPayload,
     x_user_id: str | None = Header(None, alias="X-User-ID"),
-):
+) -> dict[str, Any]:
     """Direct chat endpoint for the Dashboard and lightweight clients."""
     user_id = payload.user_id or x_user_id or os.getenv("DEFAULT_USER_ID", "default_user")
     log.info(f"💬 Direct chat request | User: {user_id} | Message: {payload.message[:60]}")
@@ -300,10 +301,10 @@ async def direct_chat(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/v1/chat/completions")
+@app.post("/v1/chat/completions", response_model=None)
 async def openai_chat_completion(
     req: OpenAICompletionRequest, x_user_id: str | None = Header(None, alias="X-User-ID")
-):
+) -> OpenAICompletionResponse | StreamingResponse:
     """OpenAI-compatible endpoint for chat completions."""
     user_id = x_user_id or os.getenv("DEFAULT_USER_ID", "default_user")
     log.info(f"📩 Incoming request | User: {user_id} | Model: {req.model} | Stream: {req.stream}")
@@ -340,7 +341,7 @@ async def openai_chat_completion(
     # 1. Handle Streaming Mode
     if req.stream:
 
-        async def event_generator():
+        async def event_generator() -> AsyncIterator[str]:
             completion_id = f"chatcmpl-{int(time.time())}"
             created_time = int(time.time())
 
@@ -421,4 +422,4 @@ async def openai_chat_completion(
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)  # noqa: S104
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

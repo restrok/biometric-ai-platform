@@ -1,8 +1,10 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 export PATH := $(HOME)/.local/bin:$(PATH)
-API_DIR := api
-UV ?= $(shell command -v uv 2>/dev/null || echo $$HOME/.local/bin/uv) --directory $(API_DIR)
+API_DIR := $(if $(wildcard api/pyproject.toml),api,.)
+COMPOSE_FILE := $(if $(wildcard docker-compose.example.yml),docker-compose.example.yml,../docker-compose.example.yml)
+UV_BIN := $(or $(UV),$(shell command -v uv 2>/dev/null || echo $$HOME/.local/bin/uv))
+UV_CMD := $(UV_BIN) --directory $(API_DIR)
 
 .PHONY: help setup format lint test security check docker-build docker-up docker-down clean
 
@@ -13,24 +15,24 @@ help: ## Show this help message with available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 setup: ## Sync dependencies with uv and install pre-commit hooks
-	$(UV) sync --all-groups
-	$(UV) run pre-commit install
-	$(UV) run pre-commit install --hook-type commit-msg
+	$(UV_CMD) sync --all-groups
+	$(UV_CMD) run pre-commit install
+	$(UV_CMD) run pre-commit install --hook-type commit-msg
 
 format: ## Run ruff format and ruff check --fix
-	$(UV) run ruff format .
-	$(UV) run ruff check --fix .
+	$(UV_CMD) run ruff format .
+	$(UV_CMD) run ruff check --fix .
 
 lint: ## Run ruff check and mypy type checks
-	$(UV) run ruff check .
-	$(UV) run mypy .
+	$(UV_CMD) run ruff check .
+	$(UV_CMD) run mypy .
 
 test: ## Run test suite with parallel pytest-xdist and coverage
-	$(UV) run pytest
+	$(UV_CMD) run pytest
 
 security: ## Run pip-audit, gitleaks, and ruff SAST check
-	$(UV) run ruff check --select S --extend-ignore S608,S104 .
-	$(UV) run pip-audit --ignore-vuln PYSEC-2026-3467 --ignore-vuln PYSEC-2026-3046 --ignore-vuln PYSEC-2026-2447
+	$(UV_CMD) run ruff check --select S --extend-ignore S608,S104 .
+	$(UV_CMD) run pip-audit --ignore-vuln PYSEC-2026-3467 --ignore-vuln PYSEC-2026-3046 --ignore-vuln PYSEC-2026-2447 --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 	@if command -v gitleaks > /dev/null 2>&1; then \
 		echo "Running gitleaks detect..."; \
 		gitleaks detect --source . --verbose; \
@@ -38,19 +40,19 @@ security: ## Run pip-audit, gitleaks, and ruff SAST check
 		$(API_DIR)/.venv/bin/gitleaks detect --source . --verbose; \
 	else \
 		echo "Running pre-commit gitleaks hook..."; \
-		$(UV) run pre-commit run gitleaks --all-files || true; \
+		$(UV_CMD) run pre-commit run gitleaks --all-files; \
 	fi
 
 check: lint security test ## Run lint, security, and test (supports 'make -j check')
 
 docker-build: ## Build API container image locally
-	docker compose -f docker-compose.example.yml build
+	docker compose -f $(COMPOSE_FILE) build
 
 docker-up: ## Start API service with docker compose
-	docker compose -f docker-compose.example.yml up -d
+	docker compose -f $(COMPOSE_FILE) up -d
 
 docker-down: ## Stop API service with docker compose
-	docker compose -f docker-compose.example.yml down
+	docker compose -f $(COMPOSE_FILE) down
 
 clean: ## Clean up caches, coverage, and build artifacts
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true

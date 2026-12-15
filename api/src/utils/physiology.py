@@ -112,15 +112,8 @@ class UserCalibrationProfile(BaseModel):
                 m_type = r.get("marker_type")
                 m_val = r.get("marker_value")
 
-            if m_type and m_val is not None:
-                if m_type in cls.model_fields:
-                    data[m_type] = float(m_val)
-                elif m_type == "ac_ratio_red_line":
-                    data["ac_ratio_red_line"] = float(m_val)
-                elif m_type == "hrv_sensitivity_index":
-                    data["hrv_sensitivity_index"] = float(m_val)
-                elif m_type == "hrv_unbalanced_risk_multiplier":
-                    data["hrv_unbalanced_risk_multiplier"] = float(m_val)
+            if m_type and m_val is not None and m_type in cls.model_fields:
+                data[m_type] = float(m_val)
         return cls(**data)
 
 
@@ -209,7 +202,6 @@ def calculate_sport_hr_zones(
             ant_hr=r_z4 + offset,
             hr_offset_from_running_bpm=offset,
         )
-    # Default: Running
     return SportHeartRateZones(
         sport="running",
         z1_max=r_z1,

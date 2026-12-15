@@ -25,7 +25,6 @@ from langgraph.prebuilt import ToolNode
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
 
-from scripts.list_models import list_available_models
 from src.agent.prompts import (
     DATA_SCIENTIST_PROMPT,
     HEAD_COACH_SYSTEM_PROMPT,
@@ -65,7 +64,7 @@ from src.tools.profile_manager import (
     save_calibration_marker,
     update_user_zones,
 )
-from src.utils.llm_factory import get_chat_model
+from src.utils.llm_factory import get_chat_model, list_available_models
 
 MODEL_NAME = os.getenv("CORE_MODEL_NAME", "gemini-3.1-flash-lite")
 
@@ -1133,7 +1132,7 @@ def node_memory_extractor(state: AgentState) -> dict[str, Any]:
     human_msg = next((m for m in reversed(state["messages"]) if m.type == "human"), None)
     if human_msg:
         h_text = str(human_msg.content)
-        if h_text.startswith("SYSTEM INSTRUCTION:") or h_text.startswith("ROLE: Data Scientist"):
+        if h_text.startswith(("SYSTEM INSTRUCTION:", "ROLE: Data Scientist")):
             log.info("🧠 Skipping memory extraction for autonomous proactive/discovery run.")
             return {
                 "messages": [
@@ -1242,7 +1241,7 @@ def node_memory_extractor(state: AgentState) -> dict[str, Any]:
 
 
 # Conditional edges from analyzer
-def route_after_analysis(state: AgentState):
+def route_after_analysis(state: AgentState) -> Literal["data_scientist", "tools", "validator"]:
     messages = state["messages"]
     last_message = messages[-1]
 
@@ -1262,7 +1261,7 @@ def route_after_analysis(state: AgentState):
     return "validator"
 
 
-def route_after_validation(state: AgentState):
+def route_after_validation(state: AgentState) -> Literal["analyzer", "memory_extractor"]:
     """Routes to memory_extractor or back to analyzer if validation failed."""
     last_msg = state["messages"][-1]
     if (
@@ -1294,7 +1293,7 @@ workflow.add_edge("router", "retriever")
 
 
 # Conditional fan-out: Short-circuit if intent is NONE, SYNC, PLANNING, PROFILE or CHECKIN
-def route_from_retriever(state: AgentState):
+def route_from_retriever(state: AgentState) -> str | list[str]:
     """Short-circuits specialized agents if no biometric data is needed."""
     intent = state.get("intent", "full")
 
@@ -1352,7 +1351,7 @@ workflow.add_conditional_edges(
 
 
 # Tool results go back to the analyzer OR if they come from memory_extractor, they finish
-def route_after_tools(state: AgentState):
+def route_after_tools(state: AgentState) -> str:
     """Routes back to analyzer for recursion or ends if coming from memory_extractor."""
     # Find the AI message that triggered these tools
     trigger_msg = None
@@ -1391,7 +1390,7 @@ def route_after_tools(state: AgentState):
     return "analyzer"
 
 
-def route_after_data_scientist(state: AgentState):
+def route_after_data_scientist(state: AgentState) -> Literal["tools", "analyzer"]:
     """Routes to tools if the data scientist emitted tool calls, or back to analyzer for coaching synthesis."""
     last_msg = state["messages"][-1]
     if hasattr(last_msg, "tool_calls") and last_msg.tool_calls:

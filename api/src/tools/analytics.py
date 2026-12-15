@@ -246,24 +246,33 @@ def analyze_activity_efficiency(
         A dictionary containing the efficiency analysis results, or an error message.
     """
     config = get_config()
-    client = bigquery.Client(project=config["project_id"])
+    project_id = config["project_id"]
     dataset = config["dataset_id"]
-    user_where_act = f"AND user_id = '{user_id}'" if user_id else ""
+    if not project_id or not dataset:
+        return {"error": "GOOGLE_CLOUD_PROJECT or BIGQUERY_DATASET is not configured."}
+    client = bigquery.Client(project=project_id)
 
     # 0. Check activity type from recent_activities
     try:
+        query_params = [bigquery.ScalarQueryParameter("activity_id", "STRING", str(activity_id))]
+        user_filter = ""
+        if user_id:
+            user_filter = "AND user_id = @user_id"
+            query_params.append(bigquery.ScalarQueryParameter("user_id", "STRING", user_id))
         query_type = f"""
-            SELECT type FROM `{config["project_id"]}.{dataset}.recent_activities`
-            WHERE CAST(id AS STRING) = '{activity_id}' {user_where_act}
+            SELECT type FROM `{project_id}.{dataset}.recent_activities`
+            WHERE CAST(id AS STRING) = @activity_id {user_filter}
             LIMIT 1
         """
-        act_type_row = list(client.query(query_type).result())
+        act_type_row = list(
+            client.query(
+                query_type, job_config=bigquery.QueryJobConfig(query_parameters=query_params)
+            ).result()
+        )
         activity_type = act_type_row[0].type if act_type_row else None
 
         if activity_type in ("lap_swimming", "open_water_swimming"):
-            return _analyze_swim_efficiency(
-                activity_id, user_id, client, config["project_id"], dataset
-            )
+            return _analyze_swim_efficiency(activity_id, user_id, client, project_id, dataset)
     except Exception as e:
         log.warning(f"Failed to check activity type for {activity_id}: {e}")
 

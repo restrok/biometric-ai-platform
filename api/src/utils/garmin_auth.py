@@ -3,6 +3,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from typing import Any
 
 from garmin_training_toolkit_sdk.utils import DI_CLIENT_IDS
 from garminconnect import Garmin
@@ -154,7 +155,7 @@ def refresh_user_token(user_id: str) -> bool:
         return False
 
     # 2. Refresh Attempt Logic
-    def attempt_refresh(tokens_to_refresh):
+    def attempt_refresh(tokens_to_refresh: dict[str, Any]) -> dict[str, Any] | None:
         for client_id in DI_CLIENT_IDS:
             client = Garmin()
             try:

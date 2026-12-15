@@ -63,13 +63,19 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = [
-    "E",   # pycodestyle errors
-    "F",   # Pyflakes
-    "I",   # isort
-    "B",   # flake8-bugbear
-    "UP",  # pyupgrade
-    "SIM", # flake8-simplify
-    "S",   # flake8-bandit (SAST)
+    "E",      # pycodestyle errors
+    "F",      # Pyflakes
+    "I",      # isort
+    "B",      # flake8-bugbear
+    "UP",     # pyupgrade
+    "SIM",    # flake8-simplify
+    "S",      # flake8-bandit (SAST)
+    "T20",    # flake8-print (disallow print in src/)
+    "TID",    # flake8-tidy-imports (enforce module boundaries)
+    "PT",     # flake8-pytest-style
+    "PIE",    # flake8-pie (dead/redundant patterns)
+    "ERA",    # eradicate (commented-out code)
+    "RUF100", # unused noqa directives
 ]
 ignore = [
     "B008",   # Allow FastAPI Depends
@@ -82,11 +88,14 @@ ignore = [
     "S608",   # Allow f-string BigQuery table/dataset identifier interpolation
 ]
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"scripts".msg = "Do not import ad-hoc scripts from production source code; move reusable helpers into src/."
+
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S101", "S105", "S106"]
-"**/tests/*" = ["S101", "S105", "S106"]
-"scripts/*" = ["S101", "S105", "S106", "T201"]
-"**/scripts/*" = ["S101", "S105", "S106", "T201"]
+"tests/*" = ["S101", "S105", "S106", "T201", "TID251"]
+"**/tests/*" = ["S101", "S105", "S106", "T201", "TID251"]
+"scripts/*" = ["S101", "S105", "S106", "T201", "TID251"]
+"**/scripts/*" = ["S101", "S105", "S106", "T201", "TID251"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -99,11 +108,19 @@ check_untyped_defs = true
 ignore_missing_imports = true
 warn_unused_ignores = true
 warn_redundant_casts = true
-disallow_untyped_defs = false
+disallow_untyped_defs = true
 explicit_package_bases = true
+
+# All production modules (main.py and src/**) strictly enforce disallow_untyped_defs = true.
+[[tool.mypy.overrides]]
+module = [
+    "tests.*",
+    "scripts.*",
+]
+disallow_untyped_defs = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-n auto --dist loadfile --cov=src --cov-report=term-missing"
+addopts = "-n auto --dist loadfile --cov=src --cov-report=term-missing --cov-fail-under=47"

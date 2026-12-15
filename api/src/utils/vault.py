@@ -21,7 +21,7 @@ _global_vault: "LocalSecureVault | None" = None
 class LocalSecureVault:
     """Manages encrypted storage of user credentials and API tokens with zero plaintext on disk."""
 
-    def __init__(self, vault_dir: Path | str | None = None, secret_key: str | None = None):
+    def __init__(self, vault_dir: Path | str | None = None, secret_key: str | None = None) -> None:
         raw_base = (
             vault_dir
             or os.getenv("VAULT_DIR")
@@ -40,20 +40,12 @@ class LocalSecureVault:
                     storage_base = Path(host_data)
                 elif host_vault := os.getenv("HOST_VAULT_DIR"):
                     storage_base = Path(host_vault)
-                elif Path("/home/fsirio/homelab/biometric-coach-dev/data").exists():
-                    storage_base = Path("/home/fsirio/homelab/biometric-coach-dev/data")
-                elif Path("/home/fsirio/homelab/biometric-coach/data").exists():
-                    storage_base = Path("/home/fsirio/homelab/biometric-coach/data")
                 else:
                     storage_base = Path(__file__).resolve().parent.parent.parent / "data"
             else:
                 storage_base = p
         elif is_in_container and Path("/app/data").exists() and os.access("/app/data", os.W_OK):
             storage_base = Path("/app/data")
-        elif Path("/home/fsirio/homelab/biometric-coach-dev/data").exists():
-            storage_base = Path("/home/fsirio/homelab/biometric-coach-dev/data")
-        elif Path("/home/fsirio/homelab/biometric-coach/data").exists():
-            storage_base = Path("/home/fsirio/homelab/biometric-coach/data")
         else:
             storage_base = Path(__file__).resolve().parent.parent.parent / "data"
 

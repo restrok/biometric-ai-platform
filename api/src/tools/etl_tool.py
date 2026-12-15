@@ -16,7 +16,7 @@ def sync_biometric_data(
     start_date: str | None = None,
     end_date: str | None = None,
     background: bool = True,
-):
+) -> dict[str, Any] | str:
     """Triggers a synchronization of biometric data from the provider to BigQuery.
 
     Use this if the user mentions they just finished a workout, if data seems

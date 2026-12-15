@@ -6,7 +6,9 @@ import httpx
 log = logging.getLogger("api.notifications")
 
 
-def send_proactive_notification(user_id: str, message: str, agent_id: str = "biometric-coach"):
+def send_proactive_notification(
+    user_id: str, message: str, agent_id: str = "biometric-coach"
+) -> bool:
     """
     Sends a notification to the user via the Telegram Agent Orchestrator.
     (Synchronous version for use in background executors)

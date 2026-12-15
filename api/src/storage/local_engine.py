@@ -4,10 +4,12 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import uuid
 from datetime import UTC, date, datetime
+from string import Template
 from typing import Any
 
 import duckdb
@@ -202,11 +204,19 @@ class LocalStorageEngine(StorageEngine):
                 "hrv_decay_slope": "DOUBLE",
                 "body_battery_charged_sleep": "INTEGER",
             }
+            allowed_types = {"INTEGER", "DOUBLE"}
             for col_name, col_type in new_columns.items():
                 if col_name not in existing_cols:
+                    if (
+                        not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", col_name)
+                        or col_type not in allowed_types
+                    ):
+                        raise ValueError(f"Invalid column migration: {col_name} {col_type}")
                     try:
                         conn.execute(
-                            f"ALTER TABLE daily_physiology ADD COLUMN {col_name} {col_type}"
+                            Template(
+                                "ALTER TABLE daily_physiology ADD COLUMN $col $col_type"
+                            ).substitute(col=col_name, col_type=col_type)
                         )
                     except Exception as e:
                         log.debug(
@@ -596,14 +606,10 @@ class LocalStorageEngine(StorageEngine):
     ) -> list[dict[str, Any]]:
         conn = self._get_duckdb_conn()
         try:
-            time_col = (
-                "date_trunc('week', start_time)"
-                if group_by == "weekly"
-                else "date_trunc('month', start_time)"
-            )
-            query = f"""
+            trunc_unit = "week" if group_by == "weekly" else "month"
+            query = """
                 SELECT
-                    {time_col} AS period,
+                    date_trunc(?, start_time) AS period,
                     count(activity_id) AS total_sessions,
                     coalesce(sum(distance_meters), 0) / 1000.0 AS total_distance_km,
                     coalesce(sum(duration_seconds), 0) / 3600.0 AS total_hours,
@@ -612,14 +618,14 @@ class LocalStorageEngine(StorageEngine):
                 FROM activities
                 WHERE user_id = ?
                   AND start_time >= (
-                      SELECT coalesce(max(CAST(start_time AS DATE)), CURRENT_DATE) - INTERVAL '{limit_months} MONTH'
+                      SELECT coalesce(max(CAST(start_time AS DATE)), CURRENT_DATE) - INTERVAL (?) MONTH
                       FROM activities
                       WHERE user_id = ?
                   )
                 GROUP BY period
                 ORDER BY period ASC
             """
-            df = conn.execute(query, [user_id, user_id]).df()
+            df = conn.execute(query, [trunc_unit, user_id, int(limit_months), user_id]).df()
             return df.to_dict(orient="records")
         finally:
             conn.close()
@@ -715,16 +721,17 @@ class LocalStorageEngine(StorageEngine):
         counts: dict[str, Any] = {}
 
         # 1. SQLite Deletions
+        delete_queries = {
+            "user_profiles": "DELETE FROM user_profiles WHERE user_id = ?",
+            "user_goals": "DELETE FROM user_goals WHERE user_id = ?",
+            "semantic_memories": "DELETE FROM semantic_memories WHERE user_id = ?",
+            "calibration_markers": "DELETE FROM calibration_markers WHERE user_id = ?",
+            "health_status": "DELETE FROM health_status WHERE user_id = ?",
+            "api_keys": "DELETE FROM api_keys WHERE user_id = ?",
+        }
         with self._get_sqlite_conn() as conn:
-            for table in [
-                "user_profiles",
-                "user_goals",
-                "semantic_memories",
-                "calibration_markers",
-                "health_status",
-                "api_keys",
-            ]:
-                cursor = conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
+            for table, del_sql in delete_queries.items():
+                cursor = conn.execute(del_sql, (user_id,))
                 counts[table] = cursor.rowcount
             conn.commit()
 

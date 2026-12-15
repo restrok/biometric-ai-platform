@@ -25,7 +25,7 @@ class ZoneUpdate(BaseModel):
 @tool(args_schema=ZoneUpdate)
 def update_user_zones(
     z1_max: int, z2_max: int, z3_max: int, z4_max: int, user_id: str | None = None
-):
+) -> str:
     """
     Updates the user's custom heart rate zones.
     Source of truth is Firestore for low-latency agent access.
@@ -99,7 +99,7 @@ def log_health_status(
     injury_notes: str | None = None,
     status_date: str | None = None,
     user_id: str | None = None,
-):
+) -> str:
     """
     Logs the user's subjective health status.
     Source of truth for immediate agent context is Firestore.
@@ -186,7 +186,7 @@ def configure_proactive_coaching(
     interval_hours: int | None = None,
     target_hour: int | None = None,
     user_id: str | None = None,
-):
+) -> str:
     """
     Configures the proactive coaching engine settings.
     Use this tool when the user wants to enable/disable the proactive coach,
@@ -263,7 +263,7 @@ def manage_goals(
     description: str | None = None,
     status: str = "active",
     user_id: str | None = None,
-):
+) -> str:
     """
     Adds or updates a user goal.
     Source of truth for agent context is Firestore.
@@ -359,7 +359,7 @@ def save_calibration_marker(
     marker_value: float,
     context: str | None = None,
     user_id: str | None = None,
-):
+) -> str:
     """
     Saves a Personal Calibration Profile (PCP) marker.
     Source of truth for agent context is Firestore.

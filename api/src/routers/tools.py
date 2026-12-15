@@ -1,5 +1,5 @@
 import logging
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -143,7 +143,7 @@ class RetrieverInput(BaseModel):
 
 
 @router.post("/calendar/clear")
-async def api_clear_calendar(req: CalendarRange):
+async def api_clear_calendar(req: CalendarRange) -> dict[str, Any]:
     """Clears calendar range for the active provider."""
     try:
         result = clear_calendar.invoke(req.model_dump())
@@ -153,7 +153,7 @@ async def api_clear_calendar(req: CalendarRange):
 
 
 @router.post("/training_plan/upload")
-async def api_upload_training_plan(req: TrainingPlan):
+async def api_upload_training_plan(req: TrainingPlan) -> dict[str, Any]:
     """Uploads a training plan with support for repeats, distances, and typed targets."""
     try:
         # Use model_dump to ensure nested structures are converted to dicts correctly for the tool
@@ -166,7 +166,7 @@ async def api_upload_training_plan(req: TrainingPlan):
 
 
 @router.post("/workout/remove")
-async def api_remove_workout(req: WorkoutID):
+async def api_remove_workout(req: WorkoutID) -> dict[str, Any]:
     """Deletes a specific workout using the active provider."""
     try:
         result = remove_workout.invoke(req.model_dump())
@@ -176,7 +176,7 @@ async def api_remove_workout(req: WorkoutID):
 
 
 @router.post("/workout/list")
-async def api_list_workouts(x_user_id: str | None = Header(None)):
+async def api_list_workouts(x_user_id: str | None = Header(None)) -> dict[str, Any]:
     """Lists all workouts in the user's Garmin library."""
     try:
         result = list_workouts.invoke({"user_id": x_user_id})
@@ -186,7 +186,9 @@ async def api_list_workouts(x_user_id: str | None = Header(None)):
 
 
 @router.post("/workout/batch_remove")
-async def api_batch_remove_workouts(req: BatchWorkoutID, x_user_id: str | None = Header(None)):
+async def api_batch_remove_workouts(
+    req: BatchWorkoutID, x_user_id: str | None = Header(None)
+) -> dict[str, Any]:
     """Deletes multiple workout templates in a single batch operation."""
     try:
         args = req.model_dump()
@@ -198,7 +200,7 @@ async def api_batch_remove_workouts(req: BatchWorkoutID, x_user_id: str | None =
 
 
 @router.post("/workout/prune_unused")
-async def api_prune_unused_workouts(x_user_id: str | None = Header(None)):
+async def api_prune_unused_workouts(x_user_id: str | None = Header(None)) -> dict[str, Any]:
     """Deletes workout templates that are not currently scheduled in the calendar."""
     try:
         result = prune_unused_workouts.invoke({"user_id": x_user_id})
@@ -208,7 +210,7 @@ async def api_prune_unused_workouts(x_user_id: str | None = Header(None)):
 
 
 @router.post("/zones/update")
-async def api_update_zones(req: ZoneUpdate):
+async def api_update_zones(req: ZoneUpdate) -> dict[str, Any]:
     """Updates the user's custom heart rate zones in BigQuery."""
     try:
         result = update_user_zones.invoke(req.model_dump())
@@ -218,7 +220,7 @@ async def api_update_zones(req: ZoneUpdate):
 
 
 @router.post("/biometric/sync")
-async def api_sync_biometric(x_user_id: str | None = Header(None)):
+async def api_sync_biometric(x_user_id: str | None = Header(None)) -> dict[str, Any]:
     """Triggers an incremental synchronization of biometric data from the provider to BigQuery."""
     try:
         result = sync_biometric_data.invoke({"user_id": x_user_id})
@@ -228,7 +230,7 @@ async def api_sync_biometric(x_user_id: str | None = Header(None)):
 
 
 @router.post("/activity/analyze_efficiency")
-async def api_analyze_efficiency(req: ActivityID):
+async def api_analyze_efficiency(req: ActivityID) -> dict[str, Any]:
     """Performs high-precision physiological analysis on a specific activity."""
     try:
         result = analyze_activity_efficiency.invoke(req.model_dump())
@@ -238,7 +240,7 @@ async def api_analyze_efficiency(req: ActivityID):
 
 
 @router.post("/activity/analyze_stages")
-async def api_analyze_stages(req: ActivityID):
+async def api_analyze_stages(req: ActivityID) -> dict[str, Any]:
     """Analyzes telemetry to split an activity into physiological stages."""
     try:
         result = analyze_activity_stages.invoke(req.model_dump())
@@ -248,7 +250,7 @@ async def api_analyze_stages(req: ActivityID):
 
 
 @router.post("/science/search")
-async def api_search_science(req: SearchQuery):
+async def api_search_science(req: SearchQuery) -> dict[str, Any]:
     """Searches the internal knowledge base for exercise science principles."""
     try:
         result = search_exercise_science.invoke(req.model_dump())
@@ -258,7 +260,7 @@ async def api_search_science(req: SearchQuery):
 
 
 @router.post("/biometric/retrieve")
-async def api_retrieve_biometric(req: RetrieverInput):
+async def api_retrieve_biometric(req: RetrieverInput) -> dict[str, Any]:
     """Retrieves the user's latest biometric context from BigQuery."""
     try:
         result = retrieve_biometric_data.invoke(req.model_dump())
@@ -268,7 +270,7 @@ async def api_retrieve_biometric(req: RetrieverInput):
 
 
 @router.post("/session/refresh")
-async def api_refresh_session():
+async def api_refresh_session() -> dict[str, str]:
     """Rotates the Garmin tokens automatically and updates Secret Manager."""
     try:
         success = refresh_garmin_tokens()
