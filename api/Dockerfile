@@ -34,8 +34,10 @@ ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 
 # Create a non-root system user and group for container security
-RUN groupadd -g 10001 appgroup && \
-    useradd -u 10001 -g appgroup -m -d /home/appuser -s /bin/bash appuser
+ARG APP_UID=10001
+ARG APP_GID=10001
+RUN groupadd -g ${APP_GID} appgroup && \
+    useradd -u ${APP_UID} -g appgroup -m -d /home/appuser -s /bin/bash appuser
 
 # Copy application code and virtual environment
 COPY --chown=appuser:appgroup . .
@@ -47,7 +49,7 @@ COPY --from=builder --chown=appuser:appgroup /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 
 # Create writable runtime directories for the non-root user
-RUN mkdir -p /home/appuser/.garminconnect /app/data && \
+RUN mkdir -p /home/appuser/.garminconnect /home/appuser/.config/gcloud /app/data && \
     chown -R appuser:appgroup /home/appuser /app/data
 
 # Expose FastAPI port
