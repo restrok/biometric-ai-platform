@@ -1,9 +1,9 @@
 # AI Improvement Loop State
 
-- **CURRENT_LOOP:** 13
+- **CURRENT_LOOP:** 14
 - **PHASE:** DONE
-- **ACTIVE_TASK:** All 13 loops completed, verified, pushed to `feat/ai-improvement-loop`, and deployed live to homelab (`biometric-api:loop-13`, rollback snapshot `biometric-api:rollback-prev`)
-- **NEXT_ATOMIC_STEP:** User review & hard-refresh (`Ctrl+Shift+R`) on `https://biometric.zhow.local/dashboard` to activate `biorpg-shell-v3`; merge PR to `main` when ready
+- **ACTIVE_TASK:** All 14 loops completed — `README.md` brutally refactored with crisp vector PWA showcase (`docs/assets/pwa-showcase.svg`) replacing stale legacy screenshots
+- **NEXT_ATOMIC_STEP:** User review & hard-refresh (`Ctrl+Shift+R`) on `https://biometric.zhow.local/dashboard` to activate `biorpg-shell-v3`; open PR / merge to `main` when ready
 - **BRANCH:** `feat/ai-improvement-loop`
 - **BLOCKERS:** None (note: `pip-audit` blocked by offline sandbox 403 to `pypi.org`; verify in CI)
 

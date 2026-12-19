@@ -287,3 +287,21 @@ Every completed loop is recorded below using the mandatory format:
   - Note: `pip-audit` remains blocked offline (`403` to `pypi.org` in sandbox) and should be confirmed in CI.
 - **Score (@Evaluator):** Impact: 10/10 | Simplicity: 10/10 | Security/Hardening: 10/10 | Fun/UX: 10/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #14 – Brutal README Refactor & Vector PWA Showcase
+
+- **Hypothesis:** Replacing legacy April 2026 screenshots (~1.1 MB of obsolete PNGs) and boilerplate marketing prose with a sharp, honest README and a crisp, synthetic-data vector PWA showcase (`docs/assets/pwa-showcase.svg`) aligns first impressions with the actual platform: local-first physiology, MCP-first (20 tools), SSE streaming, and a zero-CDN Tactical RPG Android PWA.
+- **Diff Summary:**
+  - Deleted 5 obsolete assets under `docs/assets/screenshots/` (`telemetry-analysis.png`, `gemma-sprint-analysis.png`, `scientific-rag.png`, `api-logs.png`, `dummy.txt` — ~1.13 MB removed).
+  - Created [docs/assets/pwa-showcase.svg](../assets/pwa-showcase.svg) (26.7 KB crisp vector showcase with 3 Android phone frames: `HUD · 0ms Tactical Readiness`, `BADGES · 5-Axis RPG Radar`, and `LOG · Streaming SSE Coach`, using exact `app.css` obsidian/volt tokens and 100% synthetic `athlete_1` demo data).
+  - Rewrote [README.md](../../README.md) from scratch: centered hero header + BioRPG emblem + static badges, 4 core pillars, verified before/after benchmarks table, 5-minute quickstart (local-first, MCP client JSON snippet, Android PWA install, rollback-guarded Docker deploy), complete 20-tool MCP index across 4 categories, compact `flowchart LR` Mermaid diagram, security posture, `Makefile` table, and documentation index.
+- **ADRs / Docs Updated:**
+  - `README.md`, `docs/assets/pwa-showcase.svg`, `docs/ai-loop/BITACORA.md`, `docs/ai-loop/STATE.md`.
+- **Evidence / Metrics (Before vs. After):**
+  - Screenshot assets: **1.13 MB stale PNGs (4 images + dummy.txt) → 26.7 KB crisp vector SVG** (42× smaller, zero real athlete data exposed).
+  - `docs/assets/pwa-showcase.svg` validated with `xml.etree.ElementTree.parse()`; **11/11 relative paths** in `README.md` verified existing (`missing=[]`); all 20 MCP tool names matched verbatim against `api/src/mcp_server.py`.
+  - `pre-commit run --all-files` (including `gitleaks`, `detect-private-key`, `ruff`, `mypy`, `uv-lock-check`): **ALL PASSED (exit 0)**.
+- **Score (@Evaluator):** Impact: 10/10 | Simplicity: 10/10 | Security/Hardening: 10/10 | Fun/UX: 10/10
+- **Verdict:** `KEEP`
