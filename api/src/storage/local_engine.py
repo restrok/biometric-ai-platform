@@ -1,5 +1,7 @@
 """Local-First Storage Engine implementing SQLite (OLTP) and DuckDB (OLAP + Vector)."""
 
+import atexit
+import contextlib
 import hashlib
 import json
 import logging
@@ -7,6 +9,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import uuid
 from datetime import UTC, date, datetime
 from string import Template
@@ -37,9 +40,12 @@ class LocalStorageEngine(StorageEngine):
 
         self.sqlite_path = os.path.join(self.data_dir, "biometric.sqlite")
         self.duckdb_path = os.path.join(self.data_dir, "biometric.duckdb")
+        self._duckdb_lock = threading.RLock()
+        self._duckdb_conn: duckdb.DuckDBPyConnection | None = None
 
         self._init_sqlite()
         self._init_duckdb()
+        atexit.register(self.close)
         log.info(f"💾 LocalStorageEngine initialized at: {self.data_dir}")
 
     def _get_sqlite_conn(self) -> sqlite3.Connection:
@@ -49,7 +55,33 @@ class LocalStorageEngine(StorageEngine):
         return conn
 
     def _get_duckdb_conn(self) -> duckdb.DuckDBPyConnection:
-        return duckdb.connect(self.duckdb_path)
+        with self._duckdb_lock:
+            if self._duckdb_conn is None:
+                self._duckdb_conn = duckdb.connect(self.duckdb_path)
+            return self._duckdb_conn
+
+    def _query_dicts(self, query: str, params: list[Any] | None = None) -> list[dict[str, Any]]:
+        """Executes a DuckDB read query and maps rows directly to dicts without Pandas overhead."""
+        with self._duckdb_lock:
+            conn = self._get_duckdb_conn()
+            cursor = conn.execute(query, params or [])
+            cols = [desc[0] for desc in (cursor.description or [])]
+            return [dict(zip(cols, row, strict=False)) for row in cursor.fetchall()]
+
+    def close(self) -> None:
+        """Closes the persistent DuckDB connection safely."""
+        with self._duckdb_lock:
+            if self._duckdb_conn is not None:
+                with contextlib.suppress(Exception):
+                    self._duckdb_conn.close()
+                self._duckdb_conn = None
+
+    @staticmethod
+    def _invalidate_caches(user_id: str | None = None) -> None:
+        with contextlib.suppress(Exception):
+            from src.tools.retriever import invalidate_retriever_cache
+
+            invalidate_retriever_cache(user_id)
 
     def _init_sqlite(self) -> None:
         with self._get_sqlite_conn() as conn:
@@ -123,11 +155,17 @@ class LocalStorageEngine(StorageEngine):
                     channel TEXT NOT NULL,
                     user_id TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS gamification_state (
+                    user_id TEXT PRIMARY KEY,
+                    state_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
             """)
 
     def _init_duckdb(self) -> None:
-        conn = self._get_duckdb_conn()
-        try:
+        with self._duckdb_lock:
+            conn = self._get_duckdb_conn()
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS activities (
                     activity_id VARCHAR PRIMARY KEY,
@@ -222,8 +260,6 @@ class LocalStorageEngine(StorageEngine):
                         log.debug(
                             f"Column {col_name} might already exist or could not be added: {e}"
                         )
-        finally:
-            conn.close()
 
     # --- Profile & User Management ---
     def get_user_profile(self, user_id: str) -> dict[str, Any]:
@@ -252,6 +288,7 @@ class LocalStorageEngine(StorageEngine):
                 (user_id, json.dumps(current), now_str),
             )
             conn.commit()
+        self._invalidate_caches(user_id)
 
     # --- Goals ---
     def get_user_goals(self, user_id: str) -> list[dict[str, Any]]:
@@ -315,6 +352,7 @@ class LocalStorageEngine(StorageEngine):
                 ),
             )
             conn.commit()
+        self._invalidate_caches(user_id)
         return goal_id
 
     # --- Semantic Memories ---
@@ -445,14 +483,15 @@ class LocalStorageEngine(StorageEngine):
                 ),
             )
             conn.commit()
+        self._invalidate_caches(user_id)
         return target_date
 
     # --- Analytical Series & Telemetry ---
     def insert_activities(self, user_id: str, activities: list[dict[str, Any]]) -> None:
         if not activities:
             return
-        conn = self._get_duckdb_conn()
-        try:
+        with self._duckdb_lock:
+            conn = self._get_duckdb_conn()
             for act in activities:
                 act_id = str(act.get("activity_id") or uuid.uuid4())
                 conn.execute(
@@ -479,14 +518,13 @@ class LocalStorageEngine(StorageEngine):
                         json.dumps(act.get("summary", {})),
                     ],
                 )
-        finally:
-            conn.close()
+        self._invalidate_caches(user_id)
 
     def insert_daily_physiology(self, user_id: str, records: list[dict[str, Any]]) -> None:
         if not records:
             return
-        conn = self._get_duckdb_conn()
-        try:
+        with self._duckdb_lock:
+            conn = self._get_duckdb_conn()
             for rec in records:
                 conn.execute(
                     """
@@ -515,14 +553,13 @@ class LocalStorageEngine(StorageEngine):
                         rec.get("hrv_decay_slope"),
                     ],
                 )
-        finally:
-            conn.close()
+        self._invalidate_caches(user_id)
 
     def insert_hrv_readings(self, user_id: str, readings: list[dict[str, Any]]) -> None:
         if not readings:
             return
-        conn = self._get_duckdb_conn()
-        try:
+        with self._duckdb_lock:
+            conn = self._get_duckdb_conn()
             for r in readings:
                 conn.execute(
                     """
@@ -537,8 +574,6 @@ class LocalStorageEngine(StorageEngine):
                         r.get("hrv_value"),
                     ],
                 )
-        finally:
-            conn.close()
 
     def get_recent_activities(
         self,
@@ -549,108 +584,84 @@ class LocalStorageEngine(StorageEngine):
         start_date: str | None = None,
         end_date: str | None = None,
     ) -> list[dict[str, Any]]:
-        conn = self._get_duckdb_conn()
-        try:
-            query = "SELECT * FROM activities WHERE user_id = ?"
-            params: list[Any] = [user_id]
+        query = "SELECT * FROM activities WHERE user_id = ?"
+        params: list[Any] = [user_id]
 
-            if activity_type:
-                query += " AND LOWER(activity_type) = LOWER(?)"
-                params.append(activity_type)
-            if start_date:
-                query += " AND start_time >= ?"
-                params.append(start_date)
-            if end_date:
-                query += " AND start_time <= ?"
-                params.append(end_date)
+        if activity_type:
+            query += " AND LOWER(activity_type) = LOWER(?)"
+            params.append(activity_type)
+        if start_date:
+            query += " AND start_time >= ?"
+            params.append(start_date)
+        if end_date:
+            query += " AND start_time <= ?"
+            params.append(end_date)
 
-            query += " ORDER BY start_time DESC LIMIT ? OFFSET ?"
-            params.extend([limit, offset])
+        query += " ORDER BY start_time DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
 
-            df = conn.execute(query, params).df()
-            return df.to_dict(orient="records")
-        finally:
-            conn.close()
+        return self._query_dicts(query, params)
 
     def get_activity_telemetry(
         self, activity_id: str, _user_id: str | None = None
     ) -> list[dict[str, Any]]:
-        conn = self._get_duckdb_conn()
-        try:
-            df = conn.execute(
-                "SELECT * FROM activity_telemetry WHERE activity_id = ? ORDER BY timestamp ASC",
-                [activity_id],
-            ).df()
-            return df.to_dict(orient="records")
-        finally:
-            conn.close()
+        return self._query_dicts(
+            "SELECT * FROM activity_telemetry WHERE activity_id = ? ORDER BY timestamp ASC",
+            [activity_id],
+        )
 
     def get_daily_physiology(self, user_id: str, days: int = 14) -> list[dict[str, Any]]:
-        conn = self._get_duckdb_conn()
-        try:
-            df = conn.execute(
-                """
-                SELECT * FROM daily_physiology
-                WHERE user_id = ?
-                ORDER BY date DESC
-                LIMIT ?
-                """,
-                [user_id, days],
-            ).df()
-            return df.to_dict(orient="records")
-        finally:
-            conn.close()
+        return self._query_dicts(
+            """
+            SELECT * FROM daily_physiology
+            WHERE user_id = ?
+            ORDER BY date DESC
+            LIMIT ?
+            """,
+            [user_id, days],
+        )
 
     def query_macro_load_history(
         self, user_id: str, group_by: str = "weekly", limit_months: int = 6
     ) -> list[dict[str, Any]]:
-        conn = self._get_duckdb_conn()
-        try:
-            trunc_unit = "week" if group_by == "weekly" else "month"
-            query = """
-                SELECT
-                    date_trunc(?, start_time) AS period,
-                    count(activity_id) AS total_sessions,
-                    coalesce(sum(distance_meters), 0) / 1000.0 AS total_distance_km,
-                    coalesce(sum(duration_seconds), 0) / 3600.0 AS total_hours,
-                    coalesce(sum(trimp), 0) AS total_trimp,
-                    coalesce(avg(avg_heart_rate), 0) AS avg_hr
-                FROM activities
-                WHERE user_id = ?
-                  AND start_time >= (
-                      SELECT coalesce(max(CAST(start_time AS DATE)), CURRENT_DATE) - INTERVAL (?) MONTH
-                      FROM activities
-                      WHERE user_id = ?
-                  )
-                GROUP BY period
-                ORDER BY period ASC
-            """
-            df = conn.execute(query, [trunc_unit, user_id, int(limit_months), user_id]).df()
-            return df.to_dict(orient="records")
-        finally:
-            conn.close()
+        trunc_unit = "week" if group_by == "weekly" else "month"
+        query = """
+            SELECT
+                date_trunc(?, start_time) AS period,
+                count(activity_id) AS total_sessions,
+                coalesce(sum(distance_meters), 0) / 1000.0 AS total_distance_km,
+                coalesce(sum(duration_seconds), 0) / 3600.0 AS total_hours,
+                coalesce(sum(trimp), 0) AS total_trimp,
+                coalesce(avg(avg_heart_rate), 0) AS avg_hr
+            FROM activities
+            WHERE user_id = ?
+              AND start_time >= (
+                  SELECT coalesce(max(CAST(start_time AS DATE)), CURRENT_DATE) - INTERVAL (?) MONTH
+                  FROM activities
+                  WHERE user_id = ?
+              )
+            GROUP BY period
+            ORDER BY period ASC
+        """
+        return self._query_dicts(query, [trunc_unit, user_id, int(limit_months), user_id])
 
     # --- Vector Search / RAG ---
     def search_knowledge_vectors(
         self, query_vector: list[float], top_k: int = 5
     ) -> list[dict[str, Any]]:
-        conn = self._get_duckdb_conn()
-        try:
-            # Check if knowledge_vectors has rows
+        with self._duckdb_lock:
+            conn = self._get_duckdb_conn()
             row = conn.execute("SELECT count(*) FROM knowledge_vectors").fetchone()
             if not row or row[0] == 0:
                 return []
 
-            query = """
-                SELECT content, metadata, list_cosine_similarity(embedding, ?) AS score
-                FROM knowledge_vectors
-                ORDER BY score DESC
-                LIMIT ?
-            """
-            df = conn.execute(query, [query_vector, top_k]).df()
-            return df.to_dict(orient="records")
-        finally:
-            conn.close()
+        query = """
+            SELECT content, metadata, list_cosine_similarity(embedding, ?) AS score
+            FROM knowledge_vectors
+            ORDER BY score DESC
+            LIMIT ?
+        """
+        return self._query_dicts(query, [query_vector, top_k])
 
     def list_users(self, _force_refresh: bool = False) -> list[str]:
         """Retrieves list of active athlete/user IDs."""
@@ -665,13 +676,11 @@ class LocalStorageEngine(StorageEngine):
             log.debug(f"User profile query failed: {e}")
 
         try:
-            duck_conn = self._get_duckdb_conn()
-            try:
-                df = duck_conn.execute("SELECT DISTINCT user_id FROM activities").df()
-                for u in df["user_id"].dropna():
-                    users.add(str(u))
-            finally:
-                duck_conn.close()
+            with self._duckdb_lock:
+                duck_conn = self._get_duckdb_conn()
+                for row in duck_conn.execute("SELECT DISTINCT user_id FROM activities").fetchall():
+                    if row[0]:
+                        users.add(str(row[0]))
         except Exception as e:
             log.debug(f"DuckDB activity user query failed: {e}")
 
@@ -728,6 +737,7 @@ class LocalStorageEngine(StorageEngine):
             "calibration_markers": "DELETE FROM calibration_markers WHERE user_id = ?",
             "health_status": "DELETE FROM health_status WHERE user_id = ?",
             "api_keys": "DELETE FROM api_keys WHERE user_id = ?",
+            "gamification_state": "DELETE FROM gamification_state WHERE user_id = ?",
         }
         with self._get_sqlite_conn() as conn:
             for table, del_sql in delete_queries.items():
@@ -736,8 +746,8 @@ class LocalStorageEngine(StorageEngine):
             conn.commit()
 
         # 2. DuckDB Deletions
-        conn_d = self._get_duckdb_conn()
-        try:
+        with self._duckdb_lock:
+            conn_d = self._get_duckdb_conn()
             conn_d.execute(
                 """
                 DELETE FROM activity_telemetry
@@ -748,12 +758,11 @@ class LocalStorageEngine(StorageEngine):
             conn_d.execute("DELETE FROM activities WHERE user_id = ?", [user_id])
             conn_d.execute("DELETE FROM daily_physiology WHERE user_id = ?", [user_id])
             counts["duckdb_cleaned"] = True
-        finally:
-            conn_d.close()
 
         # 3. Vault Deletions
         deleted_tokens = get_vault().delete_user_tokens(user_id)
         counts["vault_tokens"] = deleted_tokens
+        self._invalidate_caches(user_id)
 
         log.info(f"🗑️ Completely deleted athlete '{user_id}': {counts}")
         return counts
@@ -798,3 +807,34 @@ class LocalStorageEngine(StorageEngine):
                 """,
                 (alert_key, alert_type, date_str, payload_hash, ts, channel, user_id),
             )
+
+    # --- Gamification State ---
+    def get_gamification_state(self, user_id: str) -> dict[str, Any]:
+        with self._get_sqlite_conn() as conn:
+            row = conn.execute(
+                "SELECT state_json FROM gamification_state WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if row and row["state_json"]:
+                try:
+                    loaded = json.loads(row["state_json"])
+                    if isinstance(loaded, dict):
+                        return loaded
+                except json.JSONDecodeError:
+                    return {}
+            return {}
+
+    def save_gamification_state(self, user_id: str, state: dict[str, Any]) -> None:
+        now_str = datetime.now(UTC).isoformat()
+        with self._get_sqlite_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO gamification_state (user_id, state_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    state_json = excluded.state_json,
+                    updated_at = excluded.updated_at
+                """,
+                (user_id, json.dumps(state), now_str),
+            )
+            conn.commit()

@@ -24,6 +24,8 @@ MANIFEST
 
 # Environment
 .env
+.env.*
+!.env.example
 .venv
 env/
 venv/
@@ -59,6 +61,7 @@ Thumbs.db
 
 # Logs
 *.log
+*.log.*
 api/*.log
 docs/interview_cheatsheet.md
 docs/guides/interview-cheatsheet.md
@@ -73,6 +76,10 @@ api/data/
 token.json
 credentials.json
 *.enc
+*.pem
+*.key
+.vault_key
+system_config.json
 secrets/
 
 

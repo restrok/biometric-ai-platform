@@ -30,7 +30,8 @@ lint: ## Run ruff check and mypy type checks
 test: ## Run test suite with parallel pytest-xdist and coverage
 	$(UV_CMD) run pytest
 
-security: ## Run pip-audit, gitleaks, and ruff SAST check
+security: ## Run uv lock check, pip-audit, gitleaks, and ruff SAST check
+	$(UV_CMD) lock --check
 	$(UV_CMD) run ruff check --select S --extend-ignore S608,S104 .
 	$(UV_CMD) run pip-audit --ignore-vuln PYSEC-2026-3467 --ignore-vuln PYSEC-2026-3046 --ignore-vuln PYSEC-2026-2447 --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 	@if command -v gitleaks > /dev/null 2>&1; then \

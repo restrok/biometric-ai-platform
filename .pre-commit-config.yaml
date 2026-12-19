@@ -10,6 +10,7 @@ repos:
       - id: check-added-large-files
         args: ['--maxkb=2000']
       - id: check-merge-conflict
+      - id: detect-private-key
 
   - repo: local
     hooks:
@@ -32,6 +33,13 @@ repos:
         entry: bash -c "export PATH=\"$HOME/.local/bin:$PATH\" && cd api && uv run mypy ."
         language: system
         types: [python]
+        pass_filenames: false
+
+      - id: uv-lock-check
+        name: uv lock check
+        entry: bash -c "export PATH=\"$HOME/.local/bin:$PATH\" && uv --directory api lock --check"
+        language: system
+        files: ^api/(pyproject\.toml|uv\.lock)$
         pass_filenames: false
 
   - repo: https://github.com/gitleaks/gitleaks

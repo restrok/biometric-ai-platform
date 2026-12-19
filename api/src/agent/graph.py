@@ -85,6 +85,98 @@ from src.utils.finops import extract_token_usage, log_llm_call
 log = logging.getLogger(__name__)
 
 
+def _is_fast_coach_mode() -> bool:
+    """Returns True when low-latency single-pass coach mode is enabled."""
+    return os.getenv("FAST_COACH_MODE", "false").lower() in ("true", "1", "yes")
+
+
+def _strip_empty_values(value: Any) -> Any:
+    if isinstance(value, dict):
+        cleaned = {k: _strip_empty_values(v) for k, v in value.items() if v is not None}
+        return {k: v for k, v in cleaned.items() if v not in ({}, [])}
+    if isinstance(value, list):
+        cleaned_list = [_strip_empty_values(v) for v in value if v is not None]
+        return [v for v in cleaned_list if v not in ({}, [])]
+    return value
+
+
+def _compact_context_json(context: Any) -> str:
+    """Serializes biometric context compactly by stripping nulls/empties and capping memories."""
+    if isinstance(context, dict):
+        trimmed = dict(context)
+        mems = trimmed.get("semantic_memories")
+        if isinstance(mems, list) and len(mems) > 10:
+            trimmed["semantic_memories"] = mems[:10]
+        payload = _strip_empty_values(trimmed)
+    else:
+        payload = context
+    return json.dumps(payload, separators=(",", ":"), default=str)
+
+
+_STATUS_QUERY_PHRASES: tuple[str, ...] = (
+    "provide a status report",
+    "status report",
+    "reporte de estado",
+    "como estoy",
+    "cómo estoy",
+    "readiness",
+    "my status",
+    "estado actual",
+)
+
+_ACTION_TOOL_KEYWORDS: tuple[str, ...] = (
+    "sync",
+    "upload",
+    "schedule",
+    "plan",
+    "delete",
+    "remove",
+    "zone",
+    "calibrate",
+    "shoe",
+    "sql",
+    "bigquery",
+    "science",
+    "study",
+    "research",
+    "reporte histórico",
+    "historico",
+    "clear",
+    "log",
+)
+
+_MEMORY_CUE_KEYWORDS: tuple[str, ...] = (
+    "i feel",
+    "i have",
+    "me duele",
+    "dolor",
+    "lesion",
+    "lesión",
+    "prefiero",
+    "prefer",
+    "goal",
+    "objetivo",
+    "carrera",
+    "race",
+    "weight",
+    "peso",
+    "shoe",
+    "zapatilla",
+    "sleep",
+    "dormi",
+    "dormí",
+    "headache",
+    "migraña",
+)
+
+
+def _is_pure_status_query(text: str) -> bool:
+    norm = text.lower().strip(" !.,?¡¿")
+    if any(kw in norm for kw in _ACTION_TOOL_KEYWORDS):
+        return False
+    return any(phrase in norm for phrase in _STATUS_QUERY_PHRASES)
+
+
 class AgentState(TypedDict):
     """Represents the state of the agent graph."""
 
@@ -226,7 +318,7 @@ def node_router(state: AgentState) -> dict[str, Any]:
         last_message.lower() if isinstance(last_message, str) else str(last_message).lower()
     )
 
-    sync_commands = ["/garmin_sync", "/garmin_sync_full", "/garmin_login", "sync garmin"]
+    sync_commands = ["/sync", "/garmin_sync", "/garmin_sync_full", "/garmin_login", "sync garmin"]
     if any(cmd in last_msg_str for cmd in sync_commands):
         log.info(f"🎯 Hardcoded Override: SYNC intent detected for command: {last_msg_str}")
         return {
@@ -234,6 +326,27 @@ def node_router(state: AgentState) -> dict[str, Any]:
             "loop_count": 0,
             "ds_loop_count": 0,
             "usage_stats": {"router_rationale": f"Hardcoded override for {last_msg_str}"},
+        }
+
+    # Fast deterministic pre-router for unmistakable greetings / acknowledgments
+    stripped_msg = last_msg_str.strip(" !.,?¡¿")
+    if stripped_msg in {"hi", "hello", "hola", "hey", "thanks", "gracias", "ok", "buenas"}:
+        log.info(f"⚡ Fast pre-router: NONE intent for greeting '{stripped_msg}'")
+        return {
+            "intent": "none",
+            "loop_count": 0,
+            "ds_loop_count": 0,
+            "usage_stats": {"router_rationale": "Fast greeting pre-router"},
+        }
+
+    # Fast deterministic pre-router for pure status/readiness queries in fast coach mode
+    if _is_fast_coach_mode() and _is_pure_status_query(last_msg_str):
+        log.info(f"⚡ Fast status pre-router: FULL intent for '{stripped_msg}'")
+        return {
+            "intent": "full",
+            "loop_count": 0,
+            "ds_loop_count": 0,
+            "usage_stats": {"router_rationale": "Fast status pre-router"},
         }
 
     # Autonomous background runs (Discovery / Proactive Check-In) already specify their exact intent
@@ -415,7 +528,7 @@ def node_injury_prevention(state: AgentState) -> dict[str, Any]:
     )
 
     context = state.get("biometric_context", {})
-    context_str = f"User Biometric Context:\n{json.dumps(context, indent=2)}"
+    context_str = f"User Biometric Context:\n{_compact_context_json(context)}"
 
     input_messages: list[BaseMessage] = [
         SystemMessage(content=INJURY_PREVENTION_PROMPT),
@@ -453,7 +566,7 @@ def node_sleep_recovery(state: AgentState) -> dict[str, Any]:
     )
 
     context = state.get("biometric_context", {})
-    context_str = f"User Biometric Context:\n{json.dumps(context, indent=2)}"
+    context_str = f"User Biometric Context:\n{_compact_context_json(context)}"
 
     input_messages: list[BaseMessage] = [
         SystemMessage(content=SLEEP_CIRCADIAN_PROMPT),
@@ -491,7 +604,7 @@ def node_metabolic_nutrition(state: AgentState) -> dict[str, Any]:
     )
 
     context = state.get("biometric_context", {})
-    context_str = f"User Biometric Context:\n{json.dumps(context, indent=2)}"
+    context_str = f"User Biometric Context:\n{_compact_context_json(context)}"
 
     input_messages: list[BaseMessage] = [
         SystemMessage(content=METABOLIC_NUTRITION_AGENT_PROMPT),
@@ -589,6 +702,15 @@ def node_analyze(state: AgentState) -> dict[str, Any]:
             "☀️ Check-in intent detected. Disabling tool binding for fast, concise check-in generation."
         )
         tools = []
+    elif (
+        _is_fast_coach_mode()
+        and intent in {"full", "sleep", "hrv", "nutrition", "activities"}
+        and _is_pure_status_query(
+            str(next((m.content for m in reversed(state["messages"]) if m.type == "human"), ""))
+        )
+    ):
+        log.info("⚡ Fast coach mode: disabling tool schemas for read-only status query.")
+        tools = []
     else:
         tools = [
             upload_training_plan,
@@ -653,7 +775,7 @@ def node_analyze(state: AgentState) -> dict[str, Any]:
                 )
                 break
 
-    context_str = f"\nUser Biometric Context:\n{current_context}"
+    context_str = f"\nUser Biometric Context:\n{_compact_context_json(current_context)}"
 
     # STRICT USER ISOLATION: Add a dedicated system instruction for the current user ID
     user_id = state.get("user_id", "unknown")
@@ -1128,6 +1250,18 @@ def node_memory_extractor(state: AgentState) -> dict[str, Any]:
     t0 = time.time()
     user_id = state.get("user_id", "unknown")
 
+    # Fast-skip memory extraction on non-biometric/sync intents
+    if state.get("intent") in {"none", "sync"}:
+        log.info(f"⚡ Fast-skipping memory extraction for intent '{state.get('intent')}'.")
+        return {
+            "messages": [
+                SystemMessage(
+                    content="Skipped memory extraction for lightweight intent.",
+                    additional_kwargs={"is_memory_extraction": True},
+                )
+            ]
+        }
+
     # Skip memory extraction on autonomous/proactive prompts so we only extract facts from real user messages
     human_msg = next((m for m in reversed(state["messages"]) if m.type == "human"), None)
     if human_msg:
@@ -1138,6 +1272,20 @@ def node_memory_extractor(state: AgentState) -> dict[str, Any]:
                 "messages": [
                     SystemMessage(
                         content="Skipped memory extraction for autonomous run.",
+                        additional_kwargs={"is_memory_extraction": True},
+                    )
+                ]
+            }
+        if (
+            _is_fast_coach_mode()
+            and len(h_text.strip()) < 80
+            and not any(cue in h_text.lower() for cue in _MEMORY_CUE_KEYWORDS)
+        ):
+            log.info("⚡ Fast coach mode: skipping memory extraction for short status query.")
+            return {
+                "messages": [
+                    SystemMessage(
+                        content="Skipped memory extraction for short status query.",
                         additional_kwargs={"is_memory_extraction": True},
                     )
                 ]
@@ -1292,9 +1440,9 @@ workflow.add_edge(START, "router")
 workflow.add_edge("router", "retriever")
 
 
-# Conditional fan-out: Short-circuit if intent is NONE, SYNC, PLANNING, PROFILE or CHECKIN
+# Conditional fan-out: Short-circuit or route ONLY to relevant domain specialist(s)
 def route_from_retriever(state: AgentState) -> str | list[str]:
-    """Short-circuits specialized agents if no biometric data is needed."""
+    """Routes each intent to the minimal specialist subset needed for accuracy and speed."""
     intent = state.get("intent", "full")
 
     if intent == "discovery":
@@ -1305,7 +1453,24 @@ def route_from_retriever(state: AgentState) -> str | list[str]:
         log.info(f"⏭️ Intent is {intent.upper()}. Short-circuiting specialized agents.")
         return "analyzer"
 
-    log.info(f"🔀 Intent is {intent.upper()}. Fanning out to specialized agents.")
+    if _is_fast_coach_mode() and intent in {"full", "sleep", "hrv", "nutrition", "activities"}:
+        log.info(
+            f"⚡ Fast coach mode: short-circuiting {intent.upper()} directly to analyzer (single-pass)."
+        )
+        return "analyzer"
+
+    targeted_map: dict[str, list[str]] = {
+        "sleep": ["sleep_recovery"],
+        "hrv": ["sleep_recovery"],
+        "nutrition": ["metabolic_nutrition"],
+        "activities": ["injury_prevention"],
+    }
+    if intent in targeted_map:
+        selected = targeted_map[intent]
+        log.info(f"🎯 Targeted fan-out for {intent.upper()}: {selected}")
+        return selected
+
+    log.info(f"🔀 Intent is {intent.upper()}. Fanning out to all specialized agents.")
     return ["injury_prevention", "sleep_recovery", "metabolic_nutrition"]
 
 

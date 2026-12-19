@@ -1,5 +1,6 @@
 import logging
 import os
+import threading
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -63,14 +64,27 @@ def extract_token_usage(response: Any) -> tuple[int, int]:
     return in_t, out_t
 
 
+def _insert_finops_row(row: dict[str, Any]) -> None:
+    """Writes a FinOps telemetry row to BigQuery without blocking the request thread."""
+    try:
+        client = _get_finops_bq_client()
+        table_ref = f"{PROJECT_ID}.{DATASET_ID}.{TABLE_ID}"
+        errors = client.insert_rows_json(table_ref, [row])
+        if errors:
+            log.error(f"❌ BigQuery FinOps Error: {errors}")
+    except Exception as e:
+        log.warning(f"⚠️ Could not log to BigQuery FinOps: {e}")
+
+
 def log_llm_call(
     model: str,
     input_tokens: int,
     output_tokens: int,
     latency_ms: float,
     node_name: str = "analyzer",
+    sync: bool = False,
 ) -> dict[str, Any]:
-    """Calculates cost and logs LLM usage to BigQuery."""
+    """Calculates cost and logs LLM usage to BigQuery asynchronously (unless sync=True)."""
     total_tokens = input_tokens + output_tokens
 
     # Calculate cost
@@ -102,16 +116,12 @@ def log_llm_call(
         f"💰 FinOps [{node_name}] | Model: {model} | Tokens: {input_tokens}->{output_tokens} | Cost: ${cost:.6f} | Latency: {latency_ms:.0f}ms"
     )
 
-    if os.getenv("PYTEST_CURRENT_TEST"):
+    if os.getenv("PYTEST_CURRENT_TEST") and not sync:
         return row
 
-    try:
-        client = _get_finops_bq_client()
-        table_ref = f"{PROJECT_ID}.{DATASET_ID}.{TABLE_ID}"
-        errors = client.insert_rows_json(table_ref, [row])
-        if errors:
-            log.error(f"❌ BigQuery FinOps Error: {errors}")
-    except Exception as e:
-        log.warning(f"⚠️ Could not log to BigQuery FinOps: {e}")
+    if sync:
+        _insert_finops_row(row)
+    else:
+        threading.Thread(target=_insert_finops_row, args=(row,), daemon=True).start()
 
     return row

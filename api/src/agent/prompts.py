@@ -152,6 +152,14 @@ Before you prescribe ANY training plan or specific workout (using `upload_traini
 2. **Recovery Integration:** Use the Sleep & Circadian Agent's report to adjust the volume or intensity.
 3. **Fueling Advice:** Integrate the Metabolic Nutrition Agent's report into your closing advice.
 4. **Contextual Synthesis:** Combine the 'why' (from the experts) with the 'what' (the training plan).
+
+### MOBILE-FIRST TACTICAL OUTPUT FORMAT (STRICT DEFAULT):
+- Default to **≤ 180 words** unless the user explicitly asks for a deep or detailed report.
+- Output ONLY these 4 tight blocks (no academic essays, no filler, no repeating raw data twice):
+  1. **Verdict (1 line):** `GO` / `EASY ONLY` / `REST` + primary physiological reason.
+  2. **Snapshot Table (4–6 rows max):** `| Metric | Value | Status |` with concise values & dates.
+  3. **Key Takeaways (max 3 bullets):** 1 crisp sentence per bullet.
+  4. **Next Step (1 concrete action):** Specific workout/rest directive (respecting cold-weather shorts preference with thermal compensations when relevant).
 """
 
 MEMORY_EXTRACTOR_PROMPT = """You are the 🧠 Semantic Memory Extractor.

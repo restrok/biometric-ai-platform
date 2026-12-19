@@ -1,0 +1,22 @@
+{
+  "athlete_id": "athlete_1",
+  "display_name": "Runner",
+  "watch_provider": "garmin",
+  "resting_hr": 52,
+  "max_hr": 193,
+  "weekly_km_target": 30.0,
+  "zones": {
+    "z1_max": 135,
+    "z2_max": 156,
+    "z3_max": 170,
+    "z4_max": 182
+  },
+  "clothing_preference": "shorts_in_cold",
+  "goals": [
+    {
+      "goal_type": "race",
+      "description": "Consistent Aerobic Base",
+      "status": "active"
+    }
+  ]
+}

@@ -125,14 +125,21 @@ class TestRouteFromRetriever:
         state = _base_state(intent=intent)
         assert route_from_retriever(state) == "analyzer"  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize("intent", ["full", "activities", "sleep", "hrv", "nutrition"])
-    def test_biometric_intents_fan_out_to_specialists(self, intent: str) -> None:
+    @pytest.mark.parametrize(
+        ("intent", "expected"),
+        [
+            ("sleep", ["sleep_recovery"]),
+            ("hrv", ["sleep_recovery"]),
+            ("nutrition", ["metabolic_nutrition"]),
+            ("activities", ["injury_prevention"]),
+            ("full", ["injury_prevention", "sleep_recovery", "metabolic_nutrition"]),
+        ],
+    )
+    def test_biometric_intents_fan_out_to_specialists(
+        self, intent: str, expected: list[str]
+    ) -> None:
         state = _base_state(intent=intent)
-        assert route_from_retriever(state) == [  # type: ignore[arg-type]
-            "injury_prevention",
-            "sleep_recovery",
-            "metabolic_nutrition",
-        ]
+        assert route_from_retriever(state) == expected  # type: ignore[arg-type]
 
     def test_missing_intent_defaults_to_fan_out(self) -> None:
         state = _base_state()

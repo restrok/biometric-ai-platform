@@ -8,6 +8,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,18 @@ from cryptography.fernet import Fernet
 log = logging.getLogger(__name__)
 
 _global_vault: "LocalSecureVault | None" = None
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,128}$")
+
+
+def _sanitize_identifier(value: str, label: str) -> str:
+    """Validates provider/user identifiers to prevent path traversal."""
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"Invalid {label}: must be a non-empty string.")
+    if value in {".", ".."} or ".." in value or not _IDENTIFIER_RE.fullmatch(value):
+        raise ValueError(
+            f"Invalid {label} '{value}': only 1-128 alphanumeric, '_', '.', '@', or '-' characters allowed."
+        )
+    return value
 
 
 class LocalSecureVault:
@@ -61,6 +74,8 @@ class LocalSecureVault:
         try:
             storage_base.mkdir(parents=True, exist_ok=True)
             self.vault_dir.mkdir(parents=True, exist_ok=True)
+            with contextlib.suppress(OSError):
+                os.chmod(self.vault_dir, 0o700)
         except PermissionError as pe:
             raise PermissionError(
                 f"Permission denied accessing/creating vault directory at '{self.vault_dir}'. "
@@ -102,12 +117,22 @@ class LocalSecureVault:
 
         return Fernet(key)
 
+    def _safe_token_path(self, provider: str, user_id: str) -> Path:
+        """Builds a validated token file path guaranteed to stay inside vault_dir."""
+        safe_prov = _sanitize_identifier(provider.lower().replace("-", "_"), "provider")
+        safe_uid = _sanitize_identifier(user_id, "user_id")
+        target = (self.vault_dir / f"{safe_prov}_tokens_{safe_uid}.enc").resolve()
+        if not target.is_relative_to(self.vault_dir.resolve()):
+            raise ValueError(f"Resolved token path escapes vault directory for '{safe_uid}'.")
+        return target
+
     def store_tokens(self, provider: str, user_id: str, tokens: dict[str, Any] | str) -> Path:
         """Encrypts and securely stores tokens for a specific provider and user.
 
         Strictly persists ONLY an encrypted .enc file on disk.
         """
-        prov = provider.lower().replace("-", "_")
+        prov = _sanitize_identifier(provider.lower().replace("-", "_"), "provider")
+        safe_uid = _sanitize_identifier(user_id, "user_id")
         if isinstance(tokens, str):
             try:
                 payload = json.dumps(json.loads(tokens))
@@ -117,13 +142,13 @@ class LocalSecureVault:
             payload = json.dumps(tokens)
 
         encrypted = self._fernet.encrypt(payload.encode("utf-8"))
-        target_file = self.vault_dir / f"{prov}_tokens_{user_id}.enc"
+        target_file = self._safe_token_path(prov, safe_uid)
         target_file.write_bytes(encrypted)
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(OSError):
             os.chmod(target_file, 0o600)
 
         log.info(
-            f"🔒 Tokens for '{prov}' user '{user_id}' encrypted and stored in vault at '{target_file.name}'."
+            f"🔒 Tokens for '{prov}' user '{safe_uid}' encrypted and stored in vault at '{target_file.name}'."
         )
         return target_file
 
@@ -132,15 +157,16 @@ class LocalSecureVault:
 
         If a legacy unencrypted JSON file exists on disk, it is migrated to .enc and unlinked.
         """
-        prov = provider.lower().replace("-", "_")
-        enc_file = self.vault_dir / f"{prov}_tokens_{user_id}.enc"
+        prov = _sanitize_identifier(provider.lower().replace("-", "_"), "provider")
+        safe_uid = _sanitize_identifier(user_id, "user_id")
+        enc_file = self._safe_token_path(prov, safe_uid)
 
         if enc_file.exists():
             try:
                 raw_bytes = self._fernet.decrypt(enc_file.read_bytes())
                 return json.loads(raw_bytes.decode("utf-8"))
             except Exception as e:
-                log.error(f"Failed to decrypt vault tokens for {prov}:{user_id}: {e}")
+                log.error(f"Failed to decrypt vault tokens for {prov}:{safe_uid}: {e}")
                 return None
 
         # Backwards compatibility & automatic migration from legacy plaintext paths
@@ -154,13 +180,13 @@ class LocalSecureVault:
             try:
                 if not d.exists():
                     continue
-                legacy_file = d / f"{prov}_tokens_{user_id}.json"
+                legacy_file = d / f"{prov}_tokens_{safe_uid}.json"
                 if not legacy_file.exists() and prov == "garmin":
-                    legacy_file = d / f"garmin_tokens_{user_id}.json"
+                    legacy_file = d / f"garmin_tokens_{safe_uid}.json"
                 if legacy_file.exists():
                     try:
                         data = json.loads(legacy_file.read_text())
-                        self.store_tokens(prov, user_id, data)
+                        self.store_tokens(prov, safe_uid, data)
                         with contextlib.suppress(Exception):
                             legacy_file.unlink()
                             log.info(f"🧹 Unlinked plaintext legacy token file '{legacy_file}'.")
@@ -174,7 +200,7 @@ class LocalSecureVault:
 
     def list_users(self, provider: str) -> list[str]:
         """Lists user IDs that have encrypted credentials stored for the given provider."""
-        prov = provider.lower().replace("-", "_")
+        prov = _sanitize_identifier(provider.lower().replace("-", "_"), "provider")
         prefix = f"{prov}_tokens_"
         suffix = ".enc"
         users = []
@@ -187,8 +213,9 @@ class LocalSecureVault:
 
     def delete_user_tokens(self, user_id: str) -> list[str]:
         """Deletes all encrypted credentials stored for the specified user across all providers."""
+        safe_uid = _sanitize_identifier(user_id, "user_id")
         deleted = []
-        suffix = f"_tokens_{user_id}.enc"
+        suffix = f"_tokens_{safe_uid}.enc"
         if self.vault_dir.exists():
             for f in list(self.vault_dir.glob(f"*{suffix}")):
                 try:
@@ -201,8 +228,7 @@ class LocalSecureVault:
 
     def has_tokens(self, provider: str, user_id: str) -> bool:
         """Checks if encrypted credentials exist for the user without full decryption."""
-        prov = provider.lower().replace("-", "_")
-        enc_file = self.vault_dir / f"{prov}_tokens_{user_id}.enc"
+        enc_file = self._safe_token_path(provider, user_id)
         return enc_file.exists()
 
 

@@ -12,6 +12,7 @@ from typing import Any
 
 import google.cloud.firestore as firestore
 from google.cloud import bigquery
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 from src.storage.base import StorageEngine
 from src.utils.config import get_config
@@ -87,8 +88,8 @@ class GCPStorageEngine(StorageEngine):
     def get_user_goals(self, user_id: str) -> list[dict[str, Any]]:
         docs = (
             self.db.collection("user_goals")
-            .where("user_id", "==", user_id)
-            .where("status", "==", "active")
+            .where(filter=FieldFilter("user_id", "==", user_id))
+            .where(filter=FieldFilter("status", "==", "active"))
             .stream()
         )
         goals = [{"goal_id": d.id, **dict(d.to_dict() or {})} for d in docs]
@@ -134,8 +135,8 @@ class GCPStorageEngine(StorageEngine):
     def get_semantic_memories(self, user_id: str) -> list[dict[str, Any]]:
         docs = (
             self.db.collection("user_memories")
-            .where("user_id", "==", user_id)
-            .where("is_active", "==", True)
+            .where(filter=FieldFilter("user_id", "==", user_id))
+            .where(filter=FieldFilter("is_active", "==", True))
             .stream()
         )
         return [{"memory_id": d.id, **dict(d.to_dict() or {})} for d in docs]
@@ -183,7 +184,11 @@ class GCPStorageEngine(StorageEngine):
 
     # --- Calibration Profile Markers ---
     def get_calibration_markers(self, user_id: str) -> list[dict[str, Any]]:
-        docs = self.db.collection("calibration_markers").where("user_id", "==", user_id).stream()
+        docs = (
+            self.db.collection("calibration_markers")
+            .where(filter=FieldFilter("user_id", "==", user_id))
+            .stream()
+        )
         return [{"marker_id": d.id, **dict(d.to_dict() or {})} for d in docs]
 
     def save_calibration_marker(
@@ -388,7 +393,33 @@ class GCPStorageEngine(StorageEngine):
     def get_daily_physiology(self, user_id: str, days: int = 14) -> list[dict[str, Any]]:
         physio_table = _safe_bq_table_id(self.project_id, self.dataset_id, "daily_physiology")
         hrv_table = _safe_bq_table_id(self.project_id, self.dataset_id, "hrv_history")
+        sleep_table = _safe_bq_table_id(self.project_id, self.dataset_id, "sleep_history")
         query = Template("""
+            WITH hrv_dedup AS (
+                SELECT
+                    user_id,
+                    CAST(date AS STRING) AS date_str,
+                    AVG(avg_hrv) AS hrv_rmssd,
+                    ANY_VALUE(status) AS hrv_status,
+                    AVG(baseline_low) AS hrv_baseline_low,
+                    AVG(baseline_high) AS hrv_baseline_high
+                FROM `$hrv_table`
+                WHERE user_id = @user_id
+                GROUP BY user_id, CAST(date AS STRING)
+            ),
+            sleep_dedup AS (
+                SELECT
+                    user_id,
+                    CAST(date AS STRING) AS date_str,
+                    MAX(quality) AS sleep_score,
+                    MAX(duration_sec) AS sleep_duration_seconds,
+                    MAX(deep_sec) AS deep_sleep_seconds,
+                    MAX(rem_sec) AS rem_sleep_seconds,
+                    MAX(restless_moments) AS restless_moments
+                FROM `$sleep_table`
+                WHERE user_id = @user_id
+                GROUP BY user_id, CAST(date AS STRING)
+            )
             SELECT
                 p.user_id,
                 CAST(p.date AS STRING) AS date,
@@ -398,14 +429,24 @@ class GCPStorageEngine(StorageEngine):
                 p.body_battery_end_of_day,
                 COALESCE(p.body_battery_end_of_day, 0) AS body_battery_max,
                 p.total_steps,
-                h.avg_hrv AS hrv_rmssd
+                h.hrv_rmssd,
+                h.hrv_status,
+                h.hrv_baseline_low,
+                h.hrv_baseline_high,
+                s.sleep_score,
+                s.sleep_duration_seconds,
+                s.deep_sleep_seconds,
+                s.rem_sleep_seconds,
+                s.restless_moments
             FROM `$physio_table` p
-            LEFT JOIN `$hrv_table` h
-                ON p.user_id = h.user_id AND CAST(p.date AS STRING) = h.date
+            LEFT JOIN hrv_dedup h
+                ON p.user_id = h.user_id AND CAST(p.date AS STRING) = h.date_str
+            LEFT JOIN sleep_dedup s
+                ON p.user_id = s.user_id AND CAST(p.date AS STRING) = s.date_str
             WHERE p.user_id = @user_id
             ORDER BY p.date DESC
             LIMIT @days
-        """).substitute(physio_table=physio_table, hrv_table=hrv_table)
+        """).substitute(physio_table=physio_table, hrv_table=hrv_table, sleep_table=sleep_table)
         job_config = bigquery.QueryJobConfig(
             query_parameters=[
                 bigquery.ScalarQueryParameter("user_id", "STRING", user_id),
@@ -420,7 +461,7 @@ class GCPStorageEngine(StorageEngine):
                     r["date"] = str(r["date"])
             return records
         except Exception as e:
-            log.warning(f"⚠️ Error querying daily physiology with HRV join: {e}")
+            log.warning(f"⚠️ Error querying daily physiology with HRV/sleep joins: {e}")
             fallback_q = Template(
                 "SELECT * FROM `$physio_table` WHERE user_id = @user_id ORDER BY date DESC LIMIT @days"
             ).substitute(physio_table=physio_table)
@@ -514,9 +555,9 @@ class GCPStorageEngine(StorageEngine):
         key_hash = self._hash_key(api_key)
         docs = (
             self.db.collection("api_keys")
-            .where("user_id", "==", user_id)
-            .where("key_hash", "==", key_hash)
-            .where("is_active", "==", True)
+            .where(filter=FieldFilter("user_id", "==", user_id))
+            .where(filter=FieldFilter("key_hash", "==", key_hash))
+            .where(filter=FieldFilter("is_active", "==", True))
             .limit(1)
             .stream()
         )
@@ -655,3 +696,15 @@ class GCPStorageEngine(StorageEngine):
         except Exception as e:
             log.error(f"❌ Failed to record alert dispatch in BigQuery: {e}")
             raise
+
+    # --- Gamification State ---
+    def get_gamification_state(self, user_id: str) -> dict[str, Any]:
+        doc = self.db.collection("gamification_state").document(user_id).get()
+        if getattr(doc, "exists", False):
+            data: Any = getattr(doc, "to_dict", dict)()
+            return dict(data) if isinstance(data, dict) else {}
+        return {}
+
+    def save_gamification_state(self, user_id: str, state: dict[str, Any]) -> None:
+        payload = {**state, "updated_at": datetime.now(UTC).isoformat()}
+        self.db.collection("gamification_state").document(user_id).set(payload, merge=True)

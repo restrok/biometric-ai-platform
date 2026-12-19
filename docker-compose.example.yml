@@ -1,6 +1,5 @@
-# 🏃‍♂️ Biometric AI Platform - Docker Compose Example
-# Use this as a template to deploy the platform in your own environment.
-# Copy this to 'docker-compose.yml' and adjust paths as needed.
+# 🏃 Biometric AI Platform - Hardened Docker Compose Example
+# Copy this to 'docker-compose.yml' and configure values in './api/.env'.
 
 services:
   api:
@@ -9,23 +8,23 @@ services:
       context: ./api
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
+      # Bind to loopback by default; place behind a TLS reverse proxy for remote access.
+      - "127.0.0.1:8000:8000"
     volumes:
-      # Mount your environment variables
-      - ./api/.env:/app/.env
-
-      # Mount your Garmin tokens to persist session across restarts.
-      # Create this file before starting the container: touch garmin_tokens.json
-      - ./garmin_tokens.json:/root/.garminconnect/garmin_tokens.json
-
-      # Optional: Mount logs to the host
-      - ./api/api.log:/app/api.log
+      # Mount environment variables read-only
+      - ./api/.env:/app/.env:ro
+      # Persist local SQLite, DuckDB, and encrypted LocalSecureVault data
+      - ./api/data:/app/data
     environment:
       - PYTHONUNBUFFERED=1
+      - BIOMETRIC_DATA_DIR=/app/data
+      - CORS_ALLOWED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
+      - RATE_LIMIT_ENABLED=true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
     restart: unless-stopped
-
-# Example of using an external network (uncomment if needed)
-# networks:
-#   default:
-#     external:
-#       name: your-external-network

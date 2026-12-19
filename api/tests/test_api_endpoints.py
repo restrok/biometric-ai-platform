@@ -176,15 +176,14 @@ def test_fitbit_auth_login_json(client: TestClient):
 def test_dashboard_page(client: TestClient):
     response = client.get("/dashboard?user_id=test_athlete_onboarding")
     assert response.status_code == 200
-    assert "Biometric AI Coach - Dashboard" in response.text
+    assert "Biometric AI Coach" in response.text
     assert "test_athlete_onboarding" in response.text
-    assert "widget-chart-physio" in response.text
-    assert "widget-chart-volume" in response.text
-    assert "kpi-customizer-modal" in response.text
-    assert "kpis-dynamic-container" in response.text
-    assert "resize-handle" in response.text
-    assert "initResizeHandles" in response.text
-    assert "resize-drag-badge" in response.text
+    assert "/manifest.webmanifest" in response.text
+    assert "/static/pwa/app.css" in response.text
+    assert "/static/pwa/app.js" in response.text
+    assert "hud-xp-bar" in response.text
+    assert "quests-list" in response.text
+    assert "badge-grid" in response.text
 
 
 def test_dashboard_data(client: TestClient):

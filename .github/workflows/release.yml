@@ -6,8 +6,7 @@ on:
       - 'v*.*.*'
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   verify:
@@ -31,8 +30,11 @@ jobs:
       - name: Set up Python
         run: uv python install 3.11
 
+      - name: Verify uv.lock consistency
+        run: uv lock --check
+
       - name: Install dependencies
-        run: uv sync --all-groups
+        run: uv sync --frozen --all-groups
 
       - name: Run Ruff Check & Format Check
         run: |
@@ -55,6 +57,9 @@ jobs:
     name: Build & Push Release Docker Image
     needs: [verify]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -97,6 +102,8 @@ jobs:
     name: Create GitHub Release
     needs: [build-and-publish]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v7

@@ -2,6 +2,7 @@ import time
 
 """Web UI router providing zero-configuration Setup wizard and dark-mode Dashboard."""
 
+import contextlib
 import json
 import logging
 import math
@@ -18,6 +19,15 @@ from pydantic import BaseModel
 
 from src.storage.base import StorageEngine
 from src.storage.factory import get_storage_engine
+from src.utils.athlete import (
+    AthleteZones,
+    WatchProvider,
+    get_active_athlete_id,
+    is_single_athlete_mode,
+    load_athlete_config,
+    save_athlete_config,
+    sync_athlete_config_to_storage,
+)
 from src.utils.vault import get_vault
 
 log = logging.getLogger(__name__)
@@ -73,6 +83,17 @@ class DeleteAthletePayload(BaseModel):
 class ApiKeyRequest(BaseModel):
     user_id: str
     name: str = "mcp_client"
+
+
+class AthleteUpdatePayload(BaseModel):
+    display_name: str | None = None
+    watch_provider: WatchProvider | None = None
+    resting_hr: int | None = None
+    max_hr: int | None = None
+    weekly_km_target: float | None = None
+    zones: AthleteZones | None = None
+    clothing_preference: str | None = None
+    watch_tokens_json: str | None = None
 
 
 def seed_mock_biometric_data(engine: StorageEngine, user_id: str, provider: str = "garmin") -> None:
@@ -394,9 +415,10 @@ async def save_system_setup(payload: SystemConfigPayload) -> dict[str, Any]:
         os.environ["OLLAMA_API_KEY"] = payload.llm_api_key
         os.environ["OPENAI_API_KEY"] = payload.llm_api_key
         os.environ["GOOGLE_API_KEY"] = payload.llm_api_key
-        persistent_cfg["OLLAMA_API_KEY"] = payload.llm_api_key
-        persistent_cfg["OPENAI_API_KEY"] = payload.llm_api_key
-        persistent_cfg["GOOGLE_API_KEY"] = payload.llm_api_key
+        try:
+            get_vault().store_tokens("llm_api_key", "system", {"api_key": payload.llm_api_key})
+        except Exception as e:
+            log.warning(f"Could not persist encrypted LLM API key to vault: {e}")
 
     if payload.embedding_base_url:
         os.environ["EMBEDDING_BASE_URL"] = payload.embedding_base_url
@@ -406,15 +428,19 @@ async def save_system_setup(payload: SystemConfigPayload) -> dict[str, Any]:
         os.environ["EMBEDDING_MODEL"] = payload.embedding_model
         persistent_cfg["EMBEDDING_MODEL"] = payload.embedding_model
 
-    # Persist to system_config.json in data directory
-    storage_dir = Path(os.getenv("LOCAL_STORAGE_DIR", "/app/data"))
+    # Persist non-secret config to system_config.json with restrictive permissions
+    raw_storage_dir = os.getenv("BIOMETRIC_DATA_DIR") or os.getenv("LOCAL_STORAGE_DIR")
+    storage_dir = (
+        Path(raw_storage_dir) if raw_storage_dir else Path(__file__).resolve().parents[2] / "data"
+    )
+    cfg_path = storage_dir / "system_config.json"
     try:
         storage_dir.mkdir(parents=True, exist_ok=True)
-        with open(storage_dir / "system_config.json", "w") as f:
+        with open(cfg_path, "w", encoding="utf-8") as f:
             json.dump(persistent_cfg, f, indent=2)
-        log.info(
-            f"💾 Persistent system configuration written to {storage_dir / 'system_config.json'}"
-        )
+        with contextlib.suppress(OSError):
+            os.chmod(cfg_path, 0o600)
+        log.info(f"💾 Persistent system configuration written to {cfg_path}")
     except Exception as e:
         log.warning(f"Could not write system_config.json: {e}")
 
@@ -462,11 +488,8 @@ async def get_athlete_status(user_id: str) -> dict[str, Any]:
         "garmin_connected": vault.has_tokens("garmin", user_id),
         "fitbit_connected": vault.has_tokens("fitbit", user_id),
         "google_health_connected": vault.has_tokens("google_health", user_id),
-        "google_client_id": os.getenv(
-            "GOOGLE_HEALTH_CLIENT_ID",
-            "188311881874-03v3k6i5svn4n1804alg6nv75pq1otc7.apps.googleusercontent.com",
-        ),
-        "fitbit_client_id": os.getenv("FITBIT_CLIENT_ID", "23BXYZ"),
+        "google_client_id": os.getenv("GOOGLE_HEALTH_CLIENT_ID", ""),
+        "fitbit_client_id": os.getenv("FITBIT_CLIENT_ID", ""),
     }
 
 
@@ -538,10 +561,7 @@ async def google_auth_login(
     """Initiates Google Health OAuth 2.0 PKCE authorization flow."""
     from fitbit_training_toolkit_sdk.auth.google_auth import GoogleHealthOAuthClient
 
-    effective_client_id = client_id or os.getenv(
-        "GOOGLE_HEALTH_CLIENT_ID",
-        "188311881874-03v3k6i5svn4n1804alg6nv75pq1otc7.apps.googleusercontent.com",
-    )
+    effective_client_id = client_id or os.getenv("GOOGLE_HEALTH_CLIENT_ID", "")
     base_url = str(request.base_url).rstrip("/")
     forwarded_proto = request.headers.get("x-forwarded-proto")
     if forwarded_proto and base_url.startswith("http://") and forwarded_proto == "https":
@@ -694,7 +714,7 @@ async def fitbit_auth_login(
     """Initiates Fitbit Web API OAuth 2.0 PKCE authorization flow."""
     from fitbit_training_toolkit_sdk.auth.pkce import generate_pkce_pair, get_authorization_url
 
-    effective_client_id = client_id or os.getenv("FITBIT_CLIENT_ID", "23BXYZ")
+    effective_client_id = client_id or os.getenv("FITBIT_CLIENT_ID", "")
     base_url = str(request.base_url).rstrip("/")
     forwarded_proto = request.headers.get("x-forwarded-proto")
     if forwarded_proto and base_url.startswith("http://") and forwarded_proto == "https":
@@ -802,11 +822,17 @@ _dashboard_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 def invalidate_dashboard_cache(user_id: str | None = None) -> None:
-    """Invalidates the in-memory dashboard cache for a specific user or all users."""
+    """Invalidates the in-memory dashboard and retriever caches for a user or all users."""
     if user_id:
         _dashboard_cache.pop(user_id, None)
     else:
         _dashboard_cache.clear()
+    try:
+        from src.tools.retriever import invalidate_retriever_cache
+
+        invalidate_retriever_cache(user_id)
+    except Exception as e:
+        log.debug(f"Could not invalidate retriever cache: {e}")
 
 
 @router.post("/dashboard/cache/invalidate")
@@ -824,14 +850,70 @@ async def dashboard_users() -> dict[str, Any]:
     return {"users": users}
 
 
+@router.get("/api/v1/athlete", tags=["Athlete"])
+async def get_single_athlete() -> dict[str, Any]:
+    """Returns the declarative single-athlete config, profile, goals, and connection status."""
+    cfg = load_athlete_config()
+    athlete_id = get_active_athlete_id()
+    engine = get_storage_engine()
+    vault = get_vault()
+    profile = engine.get_user_profile(athlete_id) or {}
+    goals = engine.get_user_goals(athlete_id)
+    return {
+        "athlete_id": athlete_id,
+        "single_athlete_mode": is_single_athlete_mode(),
+        "config": cfg.model_dump(),
+        "profile": profile,
+        "connected_providers": {
+            "garmin": vault.has_tokens("garmin", athlete_id),
+            "fitbit": vault.has_tokens("fitbit", athlete_id),
+            "google_health": vault.has_tokens("google_health", athlete_id),
+        },
+        "goals": goals,
+    }
+
+
+@router.put("/api/v1/athlete", tags=["Athlete"])
+async def update_single_athlete(payload: AthleteUpdatePayload) -> dict[str, Any]:
+    """Updates declarative single-athlete config and optionally encrypts watch tokens."""
+    from src.utils.athlete import AthleteConfig
+
+    cfg = load_athlete_config()
+    updates = payload.model_dump(exclude_none=True, exclude={"watch_tokens_json"})
+    updated_cfg = AthleteConfig.model_validate({**cfg.model_dump(), **updates})
+    save_athlete_config(updated_cfg)
+
+    engine = get_storage_engine()
+    sync_athlete_config_to_storage(engine)
+
+    tokens_saved = False
+    if payload.watch_tokens_json:
+        try:
+            tok = json.loads(payload.watch_tokens_json)
+        except json.JSONDecodeError as err:
+            raise HTTPException(status_code=400, detail=f"Invalid watch_tokens_json: {err}")
+        get_vault().store_tokens(updated_cfg.watch_provider, updated_cfg.athlete_id, tok)
+        tokens_saved = True
+
+    invalidate_dashboard_cache(updated_cfg.athlete_id)
+    return {
+        "status": "success",
+        "athlete_id": updated_cfg.athlete_id,
+        "config": updated_cfg.model_dump(),
+        "tokens_saved": tokens_saved,
+    }
+
+
 @router.get("/dashboard", response_class=HTMLResponse)
 async def dashboard_page(user_id: str | None = None) -> HTMLResponse:
-    """Renders the dark-mode sports performance dashboard."""
-    engine = get_storage_engine()
-    users = engine.list_users()
-    default_user = str(
-        user_id or (users[0] if users else os.getenv("DEFAULT_USER_ID", "default_user"))
-    )
+    """Renders the mobile-first performance dashboard."""
+    if user_id:
+        default_user = user_id
+    elif is_single_athlete_mode():
+        default_user = get_active_athlete_id()
+    else:
+        users = get_storage_engine().list_users()
+        default_user = str(users[0] if users else get_active_athlete_id())
     content = get_template("dashboard.html").replace("{{ATHLETE_ID}}", default_user)
     return HTMLResponse(content=content)
 
@@ -844,9 +926,11 @@ async def dashboard_data(user_id: str | None = None, force: bool = False) -> dic
     engine = get_storage_engine()
     if user_id:
         target_user = user_id
+    elif is_single_athlete_mode():
+        target_user = get_active_athlete_id()
     else:
         users = engine.list_users()
-        target_user = str(users[0] if users else os.getenv("DEFAULT_USER_ID", "default_user"))
+        target_user = str(users[0] if users else get_active_athlete_id())
 
     now = time.time()
     if not force and target_user in _dashboard_cache:
@@ -884,6 +968,25 @@ async def dashboard_data(user_id: str | None = None, force: bool = False) -> dic
         )
         computed_acwr = round(recent_km / chronic_km, 2) if chronic_km > 0 else 1.0
 
+    try:
+        from src.gamification.engine import compute_gamification_summary
+
+        prior_g_state = engine.get_gamification_state(target_user)
+        summary_obj, new_g_state = compute_gamification_summary(
+            user_id=target_user,
+            activities=recent_acts,
+            daily_physiology=daily_physio,
+            profile=profile,
+            health_status=health_status,
+            persisted_state=prior_g_state,
+            goals=goals,
+        )
+        engine.save_gamification_state(target_user, new_g_state)
+        gamification_data = summary_obj.model_dump()
+    except Exception as e:
+        log.warning(f"Failed to compute gamification for {target_user}: {e}")
+        gamification_data = None
+
     raw_payload = {
         "user_id": target_user,
         "profile": profile,
@@ -894,6 +997,7 @@ async def dashboard_data(user_id: str | None = None, force: bool = False) -> dic
         "macro_load": macro_load,
         "acwr": computed_acwr,
         "weekly_km": weekly_km,
+        "gamification": gamification_data,
     }
     sanitized = _sanitize_for_json(raw_payload)
     _dashboard_cache[target_user] = (now, sanitized)
