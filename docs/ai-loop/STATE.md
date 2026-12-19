@@ -1,9 +1,9 @@
 # AI Improvement Loop State
 
-- **CURRENT_LOOP:** 10
+- **CURRENT_LOOP:** 11
 - **PHASE:** PLANNING
-- **ACTIVE_TASK:** Loop 10 – True SSE streaming coach (`/chat/stream`) + quick prompt chips
-- **NEXT_ATOMIC_STEP:** Write ADR-0008, add `POST /chat/stream`, upgrade PWA streaming + quick chips + thread history, and test
+- **ACTIVE_TASK:** Loop 11 – Readiness Score (0–100), 5 RPG Attributes, Boss Mission & Interactive Daily Micro-Missions
+- **NEXT_ATOMIC_STEP:** Write ADR-0009, extend `api/src/gamification/engine.py`, add claim REST endpoint + 2 MCP tools, and test
 - **BRANCH:** `feat/ai-improvement-loop`
 - **BLOCKERS:** None (note: `pip-audit` blocked by offline sandbox 403 to `pypi.org`; verify in CI)
 

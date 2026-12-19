@@ -3,6 +3,7 @@
   const athleteId = document.body.dataset.athleteId || "athlete_1";
   let selectedMood = "Strong";
   let deferredPrompt = null;
+  const coachHistory = [];
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) =>
@@ -245,35 +246,97 @@
     }
   }
 
-  async function askCoach(ev) {
-    ev.preventDefault();
+  async function sendCoachPrompt(msg) {
+    const clean = String(msg || "").trim();
+    if (!clean) return;
     const input = $("coach-input");
-    const msg = input.value.trim();
-    if (!msg) return;
     const reply = $("coach-reply");
     reply.classList.remove("hidden");
     const t0 = performance.now();
-    reply.innerHTML = `<div class="coach-meta">COACH · ANALYZING 0.0s</div>`;
+    let ttftMs = null;
+    let streamedText = "";
+    reply.innerHTML = `<div class="coach-meta">COACH · STREAMING 0.0s</div>`;
     const timer = setInterval(() => {
+      if (ttftMs != null) return;
       const secs = ((performance.now() - t0) / 1000).toFixed(1);
-      reply.innerHTML = `<div class="coach-meta">COACH · ANALYZING ${secs}s</div>`;
+      reply.innerHTML = `<div class="coach-meta">COACH · THINKING ${secs}s</div>`;
     }, 200);
+
     try {
-      const resp = await fetch("/chat", {
+      const resp = await fetch("/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg, user_id: athleteId }),
+        body: JSON.stringify({ message: clean, user_id: athleteId }),
       });
-      const out = await resp.json();
-      const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
-      const body = out.response || out.detail || "No response.";
-      reply.innerHTML = `<div class="coach-meta">COACH · ${elapsed}s</div>${renderMarkdown(body)}`;
+      if (!resp.ok || !resp.body) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
+        for (const chunk of events) {
+          const line = chunk.split("\n").find((l) => l.startsWith("data: "));
+          if (!line) continue;
+          const ev = JSON.parse(line.slice(6));
+          if (ev.type === "token" && ev.text) {
+            if (ttftMs == null) ttftMs = Math.round(performance.now() - t0);
+            streamedText += ev.text;
+            reply.innerHTML = `<div class="coach-meta">COACH · TTFT ${(ttftMs / 1000).toFixed(1)}s · STREAMING</div>${renderMarkdown(streamedText)}`;
+          } else if (ev.type === "done") {
+            const totalS = ((performance.now() - t0) / 1000).toFixed(1);
+            const ttftS = ev.ttft_ms != null ? (ev.ttft_ms / 1000).toFixed(1) : (ttftMs != null ? (ttftMs / 1000).toFixed(1) : totalS);
+            reply.innerHTML = `<div class="coach-meta">COACH · TTFT ${ttftS}s · TOTAL ${totalS}s</div>${renderMarkdown(streamedText || "Done.")}`;
+          } else if (ev.type === "error") {
+            throw new Error(ev.detail || "Stream error");
+          }
+        }
+      }
+      if (streamedText) {
+        coachHistory.unshift({ q: clean, a: streamedText });
+        if (coachHistory.length > 5) coachHistory.pop();
+        renderCoachThread();
+      }
       input.value = "";
-    } catch (_err) {
-      reply.innerHTML = `<div class="coach-meta">COACH · OFFLINE</div><p class="md-p">Coach unavailable offline.</p>`;
+    } catch (_streamErr) {
+      // Fallback to non-streaming /chat
+      try {
+        const resp = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: clean, user_id: athleteId }),
+        });
+        const out = await resp.json();
+        const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+        const body = out.response || out.detail || "No response.";
+        reply.innerHTML = `<div class="coach-meta">COACH · ${elapsed}s</div>${renderMarkdown(body)}`;
+        input.value = "";
+      } catch (_err) {
+        reply.innerHTML = `<div class="coach-meta">COACH · OFFLINE</div><p class="md-p">Coach unavailable offline.</p>`;
+      }
     } finally {
       clearInterval(timer);
     }
+  }
+
+  function renderCoachThread() {
+    const el = $("coach-thread");
+    if (!el) return;
+    el.innerHTML = coachHistory
+      .slice(0, 5)
+      .map((item) => `<div class="coach-turn-q">&gt; ${esc(item.q)}</div>`)
+      .join("");
+  }
+
+  async function askCoach(ev) {
+    ev.preventDefault();
+    await sendCoachPrompt($("coach-input").value);
   }
 
   // Wire UI
@@ -285,6 +348,15 @@
   $("btn-sync").addEventListener("click", triggerSync);
   $("checkin-form").addEventListener("submit", submitCheckin);
   $("coach-form").addEventListener("submit", askCoach);
+  $("btn-clear-chat")?.addEventListener("click", () => {
+    coachHistory.length = 0;
+    renderCoachThread();
+    $("coach-reply").classList.add("hidden");
+    $("coach-reply").innerHTML = "";
+  });
+  document.querySelectorAll(".prompt-chip").forEach((chip) =>
+    chip.addEventListener("click", () => sendCoachPrompt(chip.dataset.prompt))
+  );
 
   document.querySelectorAll(".mood-btn").forEach((btn) =>
     btn.addEventListener("click", () => {

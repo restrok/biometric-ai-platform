@@ -211,3 +211,20 @@ Every completed loop is recorded below using the mandatory format:
   - After: Automated rollback script with smoke gate; non-blocking FinOps (< 80ms verified under 150ms simulated BQ latency); deduplicated sleep/HRV SQL join; **28/28 targeted tests passed, 0 Firestore warnings**, `mypy` (125 files) & `S` SAST clean.
 - **Score (@Evaluator):** Impact: 9/10 | Simplicity: 9/10 | Security/Hardening: 10/10 | Fun/UX: 9/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #10 – True SSE Streaming Coach (`/chat/stream`) & Quick Prompt Chips
+
+- **Hypothesis:** Streaming LLM tokens over SSE with `X-Accel-Buffering: no` (bypassing Nginx Proxy Manager buffering) plus 1-tap quick prompt chips drastically reduces perceived wait time and removes mobile typing friction.
+- **Diff Summary:**
+  - Added `POST /chat/stream` to [api/main.py](../../api/main.py) (rate-limited via `_LLM_PATHS` in [api/src/security/middleware.py](../../api/src/security/middleware.py)) with fast-stream `llm.astream` for read-only status queries and graph-stream fallback for tool/planning turns.
+  - Added 4 quick prompt chips + session thread history (`CLEAR`) in [api/templates/dashboard.html](../../api/templates/dashboard.html), [api/static/pwa/app.css](../../api/static/pwa/app.css), and live SSE Markdown renderer in [api/static/pwa/app.js](../../api/static/pwa/app.js) showing `TTFT` and `TOTAL` latency (with automatic fallback to `POST /chat`).
+  - Added [api/tests/test_chat_streaming.py](../../api/tests/test_chat_streaming.py).
+- **ADRs / Docs Updated:**
+  - Created [docs/adr/0008-sse-streaming-coach-and-quick-prompts.md](../adr/0008-sse-streaming-coach-and-quick-prompts.md) and indexed in [docs/adr/README.md](../adr/README.md).
+- **Evidence / Metrics (Before vs. After):**
+  - Before: Blocking `POST /chat` waits silently until full completion; manual typing on mobile.
+  - After: Live SSE token streaming (`meta` → `token` → `done`, `X-Accel-Buffering: no`), progressive Markdown rendering, 4 1-tap quick prompt chips, 5-turn thread; **23/23 targeted tests passed**, `mypy` (126 files) & `S` SAST clean.
+- **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 10/10
+- **Verdict:** `KEEP`

@@ -387,6 +387,131 @@ async def direct_chat(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.post("/chat/stream", tags=["Chat"])
+async def direct_chat_stream(
+    payload: DirectChatPayload,
+    x_user_id: str | None = Header(None, alias="X-User-ID"),
+) -> StreamingResponse:
+    """Streams coaching responses via SSE (meta, token, done, error) with NPM-safe headers."""
+    if not payload.message or not payload.message.strip():
+        raise HTTPException(status_code=400, detail="Empty message.")
+
+    user_id = payload.user_id or x_user_id or get_active_athlete_id()
+    log.info(f"⚡ Stream chat request | User: {user_id} | Message: {payload.message[:60]}")
+
+    async def sse_gen() -> AsyncIterator[str]:
+        from langchain_core.messages import SystemMessage
+
+        from src.agent.graph import (
+            _compact_context_json,
+            _is_fast_coach_mode,
+            _is_pure_status_query,
+            get_active_core_model,
+        )
+        from src.agent.prompts import HEAD_COACH_SYSTEM_PROMPT
+        from src.tools.retriever import retrieve_biometric_data
+        from src.utils.finops import extract_token_usage, log_llm_call
+        from src.utils.llm_factory import get_chat_model
+
+        t_start = time.perf_counter()
+        ttft_ms: float | None = None
+        emitted_any = False
+
+        try:
+            if _is_fast_coach_mode() and _is_pure_status_query(payload.message):
+                t_ret = time.perf_counter()
+                ctx = await asyncio.to_thread(
+                    retrieve_biometric_data.invoke,
+                    {"user_id": user_id, "limit": 5, "include_telemetry": False},
+                )
+                retrieval_ms = round((time.perf_counter() - t_ret) * 1000, 1)
+                yield f"data: {json.dumps({'type': 'meta', 'mode': 'fast_stream', 'retrieval_ms': retrieval_ms})}\n\n"
+
+                model_name = get_active_core_model()
+                llm = get_chat_model(
+                    model_name=model_name,
+                    temperature=0.2,
+                    model_kwargs={"automatic_function_calling": {"disable": True}},
+                )
+                msgs = [
+                    SystemMessage(content=HEAD_COACH_SYSTEM_PROMPT),
+                    SystemMessage(content=f"User Biometric Context:\n{_compact_context_json(ctx)}"),
+                    HumanMessage(content=payload.message),
+                ]
+                last_chunk: Any = None
+                async for chunk in llm.astream(msgs):
+                    last_chunk = chunk
+                    raw = getattr(chunk, "content", "")
+                    if isinstance(raw, list):
+                        text = "".join(
+                            p if isinstance(p, str) else str(p.get("text", "")) for p in raw
+                        )
+                    else:
+                        text = str(raw or "")
+                    if text:
+                        if ttft_ms is None:
+                            ttft_ms = round((time.perf_counter() - t_start) * 1000, 1)
+                        emitted_any = True
+                        yield f"data: {json.dumps({'type': 'token', 'text': text})}\n\n"
+
+                elapsed_ms = round((time.perf_counter() - t_start) * 1000, 1)
+                if last_chunk is not None:
+                    in_t, out_t = extract_token_usage(last_chunk)
+                    if in_t or out_t:
+                        log_llm_call(
+                            model_name, in_t, out_t, elapsed_ms, node_name="analyzer_stream"
+                        )
+                yield f"data: {json.dumps({'type': 'done', 'ttft_ms': ttft_ms, 'elapsed_ms': elapsed_ms})}\n\n"
+                return
+
+            # Graph-stream path for tool/planning/discovery requests
+            yield f"data: {json.dumps({'type': 'meta', 'mode': 'graph_stream'})}\n\n"
+            initial_state = {
+                "messages": [HumanMessage(content=payload.message)],
+                "user_id": user_id,
+            }
+            config: RunnableConfig = {"configurable": {"thread_id": user_id}}
+            async for event in graph.astream_events(
+                cast(Any, initial_state), version="v2", config=config
+            ):
+                if event["event"] == "on_chat_model_stream" and "analyzer_llm" in event.get(
+                    "tags", []
+                ):
+                    raw = getattr(event["data"]["chunk"], "content", "")
+                    text = raw if isinstance(raw, str) else ""
+                    if text:
+                        if ttft_ms is None:
+                            ttft_ms = round((time.perf_counter() - t_start) * 1000, 1)
+                        emitted_any = True
+                        yield f"data: {json.dumps({'type': 'token', 'text': text})}\n\n"
+
+            if not emitted_any:
+                result = await graph.ainvoke(cast(Any, initial_state), config=config)
+                for msg in reversed(result["messages"]):
+                    if msg.type == "ai" and msg.content:
+                        if msg.additional_kwargs.get(
+                            "is_memory_extraction"
+                        ) or msg.additional_kwargs.get("is_ds_report"):
+                            continue
+                        text = str(msg.content)
+                        if text.strip():
+                            ttft_ms = round((time.perf_counter() - t_start) * 1000, 1)
+                            yield f"data: {json.dumps({'type': 'token', 'text': text})}\n\n"
+                            break
+
+            elapsed_ms = round((time.perf_counter() - t_start) * 1000, 1)
+            yield f"data: {json.dumps({'type': 'done', 'ttft_ms': ttft_ms, 'elapsed_ms': elapsed_ms})}\n\n"
+        except Exception as err:
+            log.error(f"❌ Stream chat failed: {err}", exc_info=True)
+            yield f"data: {json.dumps({'type': 'error', 'detail': str(err)})}\n\n"
+
+    return StreamingResponse(
+        sse_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @app.post("/v1/chat/completions", response_model=None)
 async def openai_chat_completion(
     req: OpenAICompletionRequest, x_user_id: str | None = Header(None, alias="X-User-ID")

@@ -20,7 +20,7 @@ _DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
     "http://127.0.0.1:8002",
 )
 
-_LLM_PATHS: frozenset[str] = frozenset({"/chat", "/v1/chat/completions"})
+_LLM_PATHS: frozenset[str] = frozenset({"/chat", "/chat/stream", "/v1/chat/completions"})
 _EXEMPT_PATHS: frozenset[str] = frozenset({"/health"})
 
 

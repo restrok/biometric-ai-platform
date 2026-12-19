@@ -115,13 +115,23 @@
     <!-- TAB 4: LOG & COACH -->
     <section class="tab-panel hidden" data-tab="log">
       <div class="card">
-        <div class="card-title"><span>Quick Coach</span><span class="num">MCP-FIRST</span></div>
+        <div class="card-title">
+          <span>Quick Coach</span>
+          <button id="btn-clear-chat" class="btn btn-ghost" type="button">CLEAR</button>
+        </div>
+        <div class="prompt-chips">
+          <button class="prompt-chip" type="button" data-prompt="provide a status report.">Status Report</button>
+          <button class="prompt-chip" type="button" data-prompt="Can I run today? Keep it brief.">Can I run today?</button>
+          <button class="prompt-chip" type="button" data-prompt="Summarize my sleep and HRV trend.">Sleep &amp; HRV</button>
+          <button class="prompt-chip" type="button" data-prompt="What pace for my 10K goal?">10K Race Pace</button>
+        </div>
         <form id="coach-form">
           <div class="field">
             <input id="coach-input" class="input" type="text" maxlength="500" placeholder="Ask about readiness, sleep, or next run...">
           </div>
           <button class="btn btn-volt btn-block" type="submit">ASK COACH</button>
         </form>
+        <div id="coach-thread" class="coach-thread"></div>
         <div id="coach-reply" class="coach-reply hidden"></div>
       </div>
 

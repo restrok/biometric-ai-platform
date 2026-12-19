@@ -290,6 +290,33 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px)); }
   z-index: 60;
   max-width: 92vw;
 }
+.prompt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.prompt-chip {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface-elev);
+  color: var(--cyan);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.prompt-chip:active { transform: scale(0.96); border-color: var(--volt); color: var(--volt); }
+.coach-thread { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.coach-turn-q {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--volt);
+  border-left: 2px solid var(--volt);
+  padding: 2px 0 2px 8px;
+}
 .coach-reply {
   margin-top: 10px;
   background: #0d1117;
