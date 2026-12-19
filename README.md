@@ -62,6 +62,7 @@ The platform ships with defensive defaults documented in [ADR-0001](docs/adr/000
 - **Environment template:** Copy [`api/.env.example`](api/.env.example) to `api/.env` and supply your own credentials (no hardcoded OAuth IDs or secrets).
 - **Single-Athlete Mode (ADR-0002):** Defaults to `SINGLE_ATHLETE_MODE=true`. Configure declaratively via `api/athlete.example.json` (`ATHLETE_CONFIG_PATH` / `athlete.json`) or `PUT /api/v1/athlete` without multi-tenant onboarding friction.
 - **MCP-First Server (ADR-0005):** Hardened `/mcp/sse` with pure-ASGI `MCPAuthMiddleware`, strict validation on all 18 tools, single-athlete defaults, and gamification tools (`mcp_get_gamification_status`, `mcp_get_weekly_quests`, `mcp_daily_checkin`, `mcp_get_athlete_profile`).
+- **Mobile-First Android PWA (ADR-0006):** Zero-CDN tactical RPG HUD at `/dashboard` (installable via WebAPK manifest + offline `/sw.js`), strict `default-src 'self'` CSP, and matching zero-CDN `/setup`. See [ARCHITECTURE.md](ARCHITECTURE.md) for the complete system diagram.
 
 ---
 
@@ -123,8 +124,9 @@ All human and AI contributions must adhere to the engineering guidelines defined
 
 For full system architecture diagrams, database schemas, and developer specifications, check our [Documentation Index](docs/README.md):
 
+- [🏗️ Architecture Overview](ARCHITECTURE.md) — Current MCP-First + Android PWA system diagram, layers, and ADR summary.
 - [📐 System Architecture & Multi-Agent Overview](docs/architecture/system-overview.md) — Detailed LangGraph topology, Mermaid diagrams, and agent mandates.
-- [🏛️ Architecture Decision Records (ADRs)](docs/adr/README.md) — Index of accepted architectural and security decisions (starting with ADR-0001).
+- [🏛️ Architecture Decision Records (ADRs)](docs/adr/README.md) — All 6 accepted decisions (`0001`–`0006`).
 - [🔄 AI Improvement Loop Log (Bitácora)](docs/ai-loop/BITACORA.md) — Incremental loop history, metrics, and evaluator scores ([State](docs/ai-loop/STATE.md)).
 - [🗄️ Database Architecture](docs/architecture/database-design.md) — Storage engine design (local SQLite/DuckDB and optional GCP Lakehouse).
 - [🛡️ SRE & Observability Standards](docs/architecture/sre-and-observability.md) — Dry-run cost ceilings, OpenTelemetry, and FinOps logging.

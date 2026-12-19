@@ -16,7 +16,8 @@ Welcome to the documentation for the **Biometric AI Platform**!
 - [Engineering Standards](guides/engineering-standards.md) — Platform coding principles and agent guardrails.
 
 ### 🏛️ Architecture Decision Records & Improvement Loop
-- [ADR Index](adr/README.md) — Architecture Decision Records (`docs/adr/NNNN-title.md`), including [ADR-0001: Repository & Runtime Security Hardening Baseline](adr/0001-repository-and-runtime-security-hardening.md).
+- [Platform Architecture (`ARCHITECTURE.md`)](../ARCHITECTURE.md) — Current MCP-First + Android PWA architecture and Mermaid diagram.
+- [ADR Index](adr/README.md) — Accepted Architecture Decision Records (`0001`–`0006`).
 - [AI Improvement Loop State](ai-loop/STATE.md) — Current loop phase, active task, and backlog.
 - [AI Improvement Log (Bitácora)](ai-loop/BITACORA.md) — Measurable history and evaluator scores for every loop.
 

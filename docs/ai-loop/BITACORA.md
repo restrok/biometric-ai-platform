@@ -153,3 +153,23 @@ Every completed loop is recorded below using the mandatory format:
   - Tests: **213 passed, 3 skipped (53.57% coverage, threshold 47%)**; `uv lock --check`, `ruff`, `mypy` (123 files), `S` SAST all **PASSED (exit 0)**.
 - **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 10/10 | Fun/UX: 10/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #7 – Final Hardening Polish, `ARCHITECTURE.md`, Zero-CDN Setup & E2E Verification
+
+- **Hypothesis:** Aligning root `ARCHITECTURE.md`, eliminating the last CDN dependency (`setup.html`), syncing `README.md`/`docs/README.md` with all 6 ADRs, and verifying the complete integrated loop end-to-end ensures documentation accuracy, visual cohesion, and regression-free delivery.
+- **Diff Summary:**
+  - Created [ARCHITECTURE.md](../../ARCHITECTURE.md) with Mermaid topology diagram, security/data/MCP/PWA layers, and ADR index (`0001`–`0006`).
+  - Refactored [api/templates/setup.html](../../api/templates/setup.html) (859 lines + Tailwind CDN → streamlined zero-CDN tactical Single-Athlete & System Setup page reusing `/static/pwa/app.css`).
+  - Synced [README.md](../../README.md) and [docs/README.md](../README.md) to reference `ARCHITECTURE.md` and all 6 ADRs (`0001`–`0006`).
+  - Added [api/tests/test_e2e_platform_loop.py](../../api/tests/test_e2e_platform_loop.py) verifying single-athlete onboarding → local cache + invalidation → gamification check-in → coherent MCP tools → zero-CDN CSP-protected PWA/setup pages.
+- **ADRs / Docs Updated:**
+  - Created `ARCHITECTURE.md`; updated `README.md`, `docs/README.md`, `docs/ai-loop/STATE.md`, and `docs/ai-loop/BITACORA.md`.
+- **Evidence / Metrics (Before vs. After):**
+  - `setup.html`: **859 lines + Tailwind CDN → zero external CDNs** across all templates (`api/templates/` clean of `https://cdn.`).
+  - Tests: **214 passed, 3 skipped (53.60% coverage, threshold 47%)**; `test_api_endpoints.py` + `test_e2e_platform_loop.py`: **25 passed** after restoring raw `&` label match.
+  - `uv lock --check`, `ruff check`, `ruff format --check`, `mypy` (124 files), `S` SAST, and `pre-commit run --all-files` (`gitleaks`, `detect-private-key`, `uv-lock-check`) all **PASSED (exit 0)**.
+  - Note: `pip-audit` remains blocked offline (`403` to `pypi.org` in sandbox) and should be confirmed in CI.
+- **Score (@Evaluator):** Impact: 9/10 | Simplicity: 10/10 | Security/Hardening: 10/10 | Fun/UX: 9/10
+- **Verdict:** `KEEP`
