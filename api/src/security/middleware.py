@@ -1,5 +1,7 @@
 """Stdlib-only HTTP security middleware: CORS helpers, security headers, and rate limiting."""
 
+import hmac
+import json
 import math
 import os
 import threading
@@ -9,7 +11,7 @@ from collections import defaultdict, deque
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 _DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
     "http://localhost:8000",
@@ -127,3 +129,62 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             timestamps.append(now)
 
         return await call_next(request)
+
+
+class MCPAuthMiddleware:
+    """Pure-ASGI API-key auth middleware for mounted MCP SSE apps (preserves streaming)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    @staticmethod
+    def _extract_header(headers: list[tuple[bytes, bytes]], name: bytes) -> str | None:
+        for key, value in headers:
+            if key.lower() == name:
+                return value.decode("latin-1").strip()
+        return None
+
+    @staticmethod
+    async def _send_json_error(send: Send, status_code: int, detail: str) -> None:
+        body = json.dumps({"detail": detail}).encode("utf-8")
+        await send(
+            {
+                "type": "http.response.start",
+                "status": status_code,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        if os.getenv("AUTH_DISABLED", "false").lower() in ("true", "1", "yes"):
+            await self.app(scope, receive, send)
+            return
+
+        headers = list(scope.get("headers") or [])
+        api_key = self._extract_header(headers, b"x-api-key")
+        if not api_key:
+            await self._send_json_error(send, 401, "Missing required 'X-API-Key' header.")
+            return
+
+        master_key = os.getenv("BIOMETRIC_API_KEY")
+        if master_key and hmac.compare_digest(api_key, master_key):
+            await self.app(scope, receive, send)
+            return
+
+        from src.storage.factory import get_storage_engine
+        from src.utils.athlete import get_active_athlete_id
+
+        user_id = self._extract_header(headers, b"x-user-id") or get_active_athlete_id()
+        if not get_storage_engine().validate_api_key(api_key, user_id):
+            await self._send_json_error(send, 403, f"Invalid API Key for user '{user_id}'.")
+            return
+
+        await self.app(scope, receive, send)

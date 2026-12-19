@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.security.middleware import (
+    MCPAuthMiddleware,
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
     get_allowed_cors_origins,
@@ -212,8 +213,8 @@ app.include_router(web_ui.router)
 try:
     from src.mcp_server import mcp_server
 
-    app.mount("/mcp", mcp_server.sse_app())
-    log.info("📡 Mounted MCP Server at /mcp")
+    app.mount("/mcp", MCPAuthMiddleware(mcp_server.sse_app()))
+    log.info("📡 Mounted hardened MCP Server at /mcp")
 except Exception as e:
     log.warning(f"⚠️ Could not mount MCP Server: {e}")
 

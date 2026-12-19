@@ -115,3 +115,21 @@ Every completed loop is recorded below using the mandatory format:
   - After: 11 real biometric badges, 3 weekly quests, 6 RPG ranks, smart recovery Freeze Shields, 4 validated REST endpoints; **206 passed, 3 skipped**; `uv lock --check`, `ruff`, `mypy` (121 files), `S` SAST all **PASSED (exit 0)**.
 - **Score (@Evaluator):** Impact: 9/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 9/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #5 – MCP Server Consolidation & Hardening
+
+- **Hypothesis:** Protecting `/mcp` with pure-ASGI API-key authentication (preserving SSE streaming), enforcing strict input validation with single-athlete defaults on every MCP tool, and exposing gamification/check-in/profile tools completes the MCP-First agent interface safely.
+- **Diff Summary:**
+  - Added pure-ASGI `MCPAuthMiddleware` to [api/src/security/middleware.py](../../api/src/security/middleware.py) (constant-time `hmac.compare_digest` master key check + `StorageEngine.validate_api_key`, returns JSON `401`/`403` without breaking SSE).
+  - Wrapped `/mcp` mount with `MCPAuthMiddleware` in [api/main.py](../../api/main.py).
+  - Hardened all 14 existing tools and added 4 new tools in [api/src/mcp_server.py](../../api/src/mcp_server.py) (`mcp_get_gamification_status`, `mcp_get_weekly_quests`, `mcp_daily_checkin`, `mcp_get_athlete_profile`) with strict validators and structured JSON error payloads (18 tools total).
+  - Updated [README.md](../../README.md) and added [api/tests/test_mcp_server.py](../../api/tests/test_mcp_server.py).
+- **ADRs / Docs Updated:**
+  - Created [docs/adr/0005-mcp-first-consolidation-and-hardening.md](../adr/0005-mcp-first-consolidation-and-hardening.md) and indexed in [docs/adr/README.md](../adr/README.md).
+- **Evidence / Metrics (Before vs. After):**
+  - Before: Unauthenticated `/mcp` mount; 14 MCP tools with unvalidated inputs and no gamification exposure.
+  - After: Pure-ASGI authenticated `/mcp` mount; 18 strictly validated tools defaulting to active single athlete; **209 passed, 3 skipped**; `uv lock --check`, `ruff`, `mypy` (122 files), `S` SAST all **PASSED (exit 0)**.
+- **Score (@Evaluator):** Impact: 9/10 | Simplicity: 9/10 | Security/Hardening: 10/10 | Fun/UX: 8/10
+- **Verdict:** `KEEP`

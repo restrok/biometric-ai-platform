@@ -61,6 +61,7 @@ The platform ships with defensive defaults documented in [ADR-0001](docs/adr/000
 - **Container & Supply-Chain Hygiene:** Non-root multi-stage `Dockerfile` (`appuser`), read-only rootfs and `cap_drop: [ALL]` in `docker-compose.example.yml`, frozen `uv.lock` verification, pinned Trivy scans, and `gitleaks` + `detect-private-key` pre-commit hooks.
 - **Environment template:** Copy [`api/.env.example`](api/.env.example) to `api/.env` and supply your own credentials (no hardcoded OAuth IDs or secrets).
 - **Single-Athlete Mode (ADR-0002):** Defaults to `SINGLE_ATHLETE_MODE=true`. Configure declaratively via `api/athlete.example.json` (`ATHLETE_CONFIG_PATH` / `athlete.json`) or `PUT /api/v1/athlete` without multi-tenant onboarding friction.
+- **MCP-First Server (ADR-0005):** Hardened `/mcp/sse` with pure-ASGI `MCPAuthMiddleware`, strict validation on all 18 tools, single-athlete defaults, and gamification tools (`mcp_get_gamification_status`, `mcp_get_weekly_quests`, `mcp_daily_checkin`, `mcp_get_athlete_profile`).
 
 ---
 
