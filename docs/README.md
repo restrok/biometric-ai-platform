@@ -17,9 +17,10 @@ Welcome to the documentation for the **Biometric AI Platform**!
 
 ### 🏛️ Architecture Decision Records & Improvement Loop
 - [Platform Architecture (`ARCHITECTURE.md`)](../ARCHITECTURE.md) — Current MCP-First + Android PWA architecture and Mermaid diagram.
-- [ADR Index](adr/README.md) — Accepted Architecture Decision Records (`0001`–`0006`).
+- [ADR Index](adr/README.md) — Accepted Architecture Decision Records (`0001`–`0009`).
 - [AI Improvement Loop State](ai-loop/STATE.md) — Current loop phase, active task, and backlog.
 - [AI Improvement Log (Bitácora)](ai-loop/BITACORA.md) — Measurable history and evaluator scores for every loop.
+- [Rollback Strategy & Runbook](ai-loop/ROLLBACK.md) — Git revert, Docker `rollback-prev` snapshot, and smoke-gated homelab deploys.
 
 ### 📜 Archive & Historical Plans
 - [Historical Plans & Roadmaps](archive/plans/) — Archive of feature designs, milestone plans, and roadmaps.

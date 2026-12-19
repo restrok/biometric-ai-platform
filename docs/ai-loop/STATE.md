@@ -1,9 +1,9 @@
 # AI Improvement Loop State
 
 - **CURRENT_LOOP:** 13
-- **PHASE:** PLANNING
-- **ACTIVE_TASK:** Loop 13 – Doc sync, push branch, rollback-guarded homelab deploy, and live production benchmarks
-- **NEXT_ATOMIC_STEP:** Sync `ARCHITECTURE.md`, `README.md`, and `docs/README.md`, push branch, and run `scripts/deploy_homelab_safe.sh`
+- **PHASE:** DONE
+- **ACTIVE_TASK:** All 13 loops completed, verified, pushed to `feat/ai-improvement-loop`, and deployed live to homelab (`biometric-api:loop-13`, rollback snapshot `biometric-api:rollback-prev`)
+- **NEXT_ATOMIC_STEP:** User review & hard-refresh (`Ctrl+Shift+R`) on `https://biometric.zhow.local/dashboard` to activate `biorpg-shell-v3`; merge PR to `main` when ready
 - **BRANCH:** `feat/ai-improvement-loop`
 - **BLOCKERS:** None (note: `pip-audit` blocked by offline sandbox 403 to `pypi.org`; verify in CI)
 

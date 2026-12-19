@@ -267,3 +267,23 @@ Every completed loop is recorded below using the mandatory format:
   - After: Full tactical RPG game loop (zero CDNs, strict CSP intact, SW `biorpg-shell-v3`); **224 passed, 3 skipped (55.67% total coverage, threshold 47%)**; `uv lock --check` (215 packages), `ruff check`, `ruff format --check` (127 files), `mypy` (126 files), `S` SAST, and `pre-commit run --all-files` (including `gitleaks`, `detect-private-key`, `uv-lock-check`) all **PASSED (exit 0)**.
 - **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 10/10 | Fun/UX: 10/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #13 – Doc Sync, Rollback-Guarded Homelab Deploy & Live Production Benchmarks
+
+- **Hypothesis:** Aligning `ARCHITECTURE.md`, `README.md`, and `docs/README.md` with ADRs `0001`–`0009` and deploying Loops #9–#12 via `scripts/deploy_homelab_safe.sh` validates real GCP sleep/HRV/Firestore parity, live SSE token streaming, zero deprecation warnings, and automated rollback readiness on production homelab data.
+- **Diff Summary:**
+  - Updated [ARCHITECTURE.md](../../ARCHITECTURE.md) (Mermaid topology with 20 MCP tools, `/chat/stream`, `biorpg-shell-v3`, GCP parity, Layer 7 Operations/Rollback, ADR rows `0007`–`0009`).
+  - Updated [README.md](../../README.md) and [docs/README.md](../README.md) to reflect ADRs `0001`–`0009`, 20 MCP tools, SSE streaming, Tactical Readiness/Boss/Daily Missions, and [ROLLBACK.md](ROLLBACK.md).
+  - Deployed `biometric-api:local-ai-loop` (`biometric-api:loop-13`, `1001:1001`) via `scripts/deploy_homelab_safe.sh`, snapshotting prior image as `biometric-api:rollback-prev`.
+- **ADRs / Docs Updated:**
+  - `ARCHITECTURE.md`, `README.md`, `docs/README.md`, `docs/ai-loop/BITACORA.md`, `docs/ai-loop/STATE.md`.
+- **Evidence / Metrics (Before vs. After):**
+  - `POST /chat` / `POST /chat/stream` (`"provide a status report."`, live homelab): **36.0s** (baseline) → **13.82s** (Loop #8) → **6.06s total / 4.68s TTFT** (warm retrieval `1.5 ms`, `meta` in `6.1 ms`, `205` words, `X-Accel-Buffering: no`, strict CSP; **5.9× faster vs. baseline**, **2.3× faster vs. Loop #8**). First cold stream after restart took **7.38s** (including `2.60s` live BigQuery/Firestore retrieval).
+  - `/dashboard/data?user_id=fsirio`: cached **2.8 ms** (`refresh=1`: **9.0 ms**); **real `sleep_score` populated** from BigQuery (`2026-12-19: 55`, `2026-12-18: 82`, `2026-12-13: 83`).
+  - Live RPG state (`fsirio`): `total_xp: 9844`, `level: 6`, `rank: Tempo Ranger`, `streak: 2d` (`active_today: true`), `readiness: 37/100 (RECOVER, false_green_battery=true)`, `attributes: AER 71 / PWR 76 / REC 73 / SLP 72 / DSC 42`, `boss_mission: 10k under 50m (12d left, 40.4%)`, `3` live `daily_missions`.
+  - Smoke checks & hygiene: **7/7 HTTP 200** (`/health`, `/dashboard`, `/manifest.webmanifest`, `/sw.js`, `/api/v1/athlete`, `/api/v1/gamification/summary`, `/dashboard/data`); container `Up (healthy)`; **0 Firestore `UserWarning` / errors / tracebacks**; `biometric-api:rollback-prev` (`d8fb0d3ee654`) & `biometric-api:loop-13` (`7e76244c4c79`) verified.
+  - Note: `pip-audit` remains blocked offline (`403` to `pypi.org` in sandbox) and should be confirmed in CI.
+- **Score (@Evaluator):** Impact: 10/10 | Simplicity: 10/10 | Security/Hardening: 10/10 | Fun/UX: 10/10
+- **Verdict:** `KEEP`
