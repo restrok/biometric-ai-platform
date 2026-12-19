@@ -196,24 +196,6 @@ Every completed loop is recorded below using the mandatory format:
 
 ---
 
-## Loop #11 – Tactical Readiness Score, RPG Attributes, Boss Mission & Daily Micro-Missions
-
-- **Hypothesis:** Adding an instant 0 ms Readiness Score (with Body Battery false-green guard), 5 real-data RPG attributes, a Boss Mission countdown tied to the athlete's active goal, claimable Daily Micro-Missions, and synced-day streak continuity makes the daily game loop genuinely fun, honest, and actionable before any LLM call runs.
-- **Diff Summary:**
-  - Extended [api/src/gamification/engine.py](../../api/src/gamification/engine.py) & [api/src/gamification/__init__.py](../../api/src/gamification/__init__.py) with `ReadinessAssessment`, `AthleteAttributes`, `BossMission`, `DailyMission`, `claim_daily_mission()`, and synced-day streak fix.
-  - Added `POST /api/v1/gamification/missions/{mission_id}/claim` in [api/src/routers/gamification.py](../../api/src/routers/gamification.py) and passed `goals=goals` in [api/src/routers/web_ui.py](../../api/src/routers/web_ui.py).
-  - Added `mcp_get_readiness_brief` and `mcp_claim_daily_mission` to [api/src/mcp_server.py](../../api/src/mcp_server.py) (**20 MCP tools total**).
-  - Updated [api/tests/test_gamification.py](../../api/tests/test_gamification.py) and [api/tests/test_mcp_server.py](../../api/tests/test_mcp_server.py).
-- **ADRs / Docs Updated:**
-  - Created [docs/adr/0009-tactical-readiness-rpg-attributes-and-daily-missions.md](../adr/0009-tactical-readiness-rpg-attributes-and-daily-missions.md) and indexed in [docs/adr/README.md](../adr/README.md).
-- **Evidence / Metrics (Before vs. After):**
-  - Before: No 0 ms readiness score, no RPG attributes, no goal Boss Mission, no interactive daily missions, streak stuck at `1d` between workouts despite daily syncs.
-  - After: Deterministic 0–100 Readiness + False-Green Guard, 5 attributes (`AER/PWR/REC/SLP/DSC`), Boss Mission countdown, idempotent claimable Daily Missions (+20/+35 XP), 20 MCP tools; **8/8 targeted tests passed**, `mypy` (126 files) & `S` SAST clean.
-- **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 10/10
-- **Verdict:** `KEEP`
-
----
-
 ## Loop #9 – Rollback Guardrails, GCP Sleep/Gamification Parity & Async FinOps
 
 - **Hypothesis:** Adding automated image snapshotting + smoke-test rollback gates protects every homelab deploy; moving FinOps BigQuery inserts to a daemon thread eliminates synchronous tail latency; joining deduplicated `sleep_history` into `GCPStorageEngine.get_daily_physiology()` and persisting `gamification_state` in Firestore gives live GCP users complete sleep & RPG persistence; and migrating `.where(...)` to `FieldFilter(...)` removes deprecation warnings.
@@ -263,4 +245,25 @@ Every completed loop is recorded below using the mandatory format:
   - Before: No 0 ms readiness score, no RPG attributes, no goal Boss Mission, no interactive daily missions, streak stuck at `1d` between workouts despite daily syncs.
   - After: Deterministic 0–100 Readiness + False-Green Guard, 5 attributes (`AER/PWR/REC/SLP/DSC`), Boss Mission countdown, idempotent claimable Daily Missions (+20/+35 XP), 20 MCP tools; **8/8 targeted tests passed**, `mypy` (126 files) & `S` SAST clean.
 - **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 10/10
+- **Verdict:** `KEEP`
+
+---
+
+## Loop #12 – Tactical RPG HUD Polish (Readiness Hero, Boss Mission, SVG Radar & Tactile Feedback)
+
+- **Hypothesis:** Surfacing the 0 ms Readiness Hero (with false-green Body Battery badge), Boss Mission countdown, interactive claimable Daily Micro-Missions, 5-axis SVG Character Radar, `MIN/AVG/LAST` sparklines, tap-to-inspect activities, and optional Web Audio SFX/haptics transforms the Android PWA from a telemetry viewer into a genuinely fun, responsive tactical sports RPG.
+- **Diff Summary:**
+  - Updated [api/templates/dashboard.html](../../api/templates/dashboard.html) with `#readiness-card`, `#boss-card`, `#daily-missions`, `#attr-radar` + `#attr-bars`, sparkline `MIN/AVG/LAST` meta spans, `#btn-sfx`, `#xp-pop`, `#levelup-banner`, tap-to-inspect activities, and updated `20 tools` label.
+  - Updated [api/static/pwa/app.css](../../api/static/pwa/app.css) with tactical HUD styles for Readiness Hero, status pills, Boss Mission, Daily Missions, Radar, Activity Inspector, floating XP pop, level-up banner, and active SFX button.
+  - Updated [api/static/pwa/app.js](../../api/static/pwa/app.js) with zero-CDN Web Audio synth `playChime()`, `rewardJuice()` haptics/XP pop/level-up banner, `renderRadar()` 5-axis SVG + bars, interactive `claimMission()`, `ASK WHY →` prompt shortcut, latest non-null `sleep_score` fallback, `MIN/AVG/LAST` sparkline stats, tap-to-expand activity inspector, and `localStorage`-persisted SFX toggle.
+  - Bumped Service Worker cache in [api/static/pwa/sw.js](../../api/static/pwa/sw.js) to `biorpg-shell-v3` / `biorpg-data-v3`.
+  - Updated [api/tests/test_pwa.py](../../api/tests/test_pwa.py) for all v3 HUD elements and SSE/radar hooks.
+  - Cleaned up duplicate Loop #11 entry in `docs/ai-loop/BITACORA.md`.
+- **ADRs / Docs Updated:**
+  - Builds directly on [docs/adr/0006-mobile-first-android-pwa-architecture.md](../adr/0006-mobile-first-android-pwa-architecture.md), [docs/adr/0008-sse-streaming-coach-and-quick-prompts.md](../adr/0008-sse-streaming-coach-and-quick-prompts.md), and [docs/adr/0009-tactical-readiness-rpg-attributes-and-daily-missions.md](../adr/0009-tactical-readiness-rpg-attributes-and-daily-missions.md).
+  - Updated `docs/ai-loop/BITACORA.md` and `docs/ai-loop/STATE.md`.
+- **Evidence / Metrics (Before vs. After):**
+  - Before: Static telemetry tiles with no readiness hero, no boss mission, no interactive missions, no radar sheet, no audio/haptic reward loop; Service Worker `biorpg-shell-v2`; coverage 53.60%.
+  - After: Full tactical RPG game loop (zero CDNs, strict CSP intact, SW `biorpg-shell-v3`); **224 passed, 3 skipped (55.67% total coverage, threshold 47%)**; `uv lock --check` (215 packages), `ruff check`, `ruff format --check` (127 files), `mypy` (126 files), `S` SAST, and `pre-commit run --all-files` (including `gitleaks`, `detect-private-key`, `uv-lock-check`) all **PASSED (exit 0)**.
+- **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 10/10 | Fun/UX: 10/10
 - **Verdict:** `KEEP`

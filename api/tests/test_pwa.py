@@ -54,12 +54,26 @@ def test_dashboard_is_zero_cdn_with_strict_csp() -> None:
 
 def test_pwa_js_has_markdown_renderer_and_single_fetch() -> None:
     with TestClient(app) as tc:
+        dash = tc.get("/dashboard")
+        assert dash.status_code == 200
+        for marker in (
+            "readiness-card",
+            "boss-card",
+            "daily-missions",
+            "attr-radar",
+            "prompt-chip",
+            "btn-sfx",
+        ):
+            assert marker in dash.text
+
         js = tc.get("/static/pwa/app.js")
         assert js.status_code == 200
         assert "function renderMarkdown(" in js.text
         assert "md-table" in js.text
         assert "Promise.all" not in js.text
+        assert "/chat/stream" in js.text
+        assert "renderRadar" in js.text
 
         sw = tc.get("/sw.js")
         assert sw.status_code == 200
-        assert "biorpg-shell-v2" in sw.text
+        assert "biorpg-shell-v3" in sw.text

@@ -1,9 +1,9 @@
 # AI Improvement Loop State
 
-- **CURRENT_LOOP:** 12
+- **CURRENT_LOOP:** 13
 - **PHASE:** PLANNING
-- **ACTIVE_TASK:** Loop 12 – Tactical RPG HUD polish (Readiness Hero, Boss Card, SVG Radar, Haptics/SFX, Activity Inspector)
-- **NEXT_ATOMIC_STEP:** Upgrade `dashboard.html`, `app.css`, `app.js`, bump `sw.js` to `biorpg-shell-v3`, update `test_pwa.py`, verify, and commit
+- **ACTIVE_TASK:** Loop 13 – Doc sync, push branch, rollback-guarded homelab deploy, and live production benchmarks
+- **NEXT_ATOMIC_STEP:** Sync `ARCHITECTURE.md`, `README.md`, and `docs/README.md`, push branch, and run `scripts/deploy_homelab_safe.sh`
 - **BRANCH:** `feat/ai-improvement-loop`
 - **BLOCKERS:** None (note: `pip-audit` blocked by offline sandbox 403 to `pypi.org`; verify in CI)
 

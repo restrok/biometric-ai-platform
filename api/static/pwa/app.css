@@ -371,3 +371,120 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px)); }
   color: var(--cyan);
   word-break: break-all;
 }
+
+/* Loop 12: Readiness Hero, Boss Mission, Daily Missions, Radar, Activity Inspector & Juice */
+.readiness-card { border-color: rgba(200, 255, 0, 0.35); }
+.readiness-card.status-base { border-color: rgba(0, 229, 255, 0.4); }
+.readiness-card.status-recover { border-color: rgba(255, 176, 32, 0.55); }
+.readiness-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.readiness-score-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.readiness-score { font-family: var(--mono); font-size: 38px; font-weight: 900; line-height: 1; color: var(--volt); }
+.readiness-card.status-base .readiness-score { color: var(--cyan); }
+.readiness-card.status-recover .readiness-score { color: var(--amber); }
+.status-pill, .warn-pill, .boss-days {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 7px;
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+.status-pill { background: var(--volt-dim); color: var(--volt); border: 1px solid rgba(200, 255, 0, 0.4); }
+.readiness-card.status-base .status-pill { background: rgba(0, 229, 255, 0.14); color: var(--cyan); border-color: rgba(0, 229, 255, 0.4); }
+.readiness-card.status-recover .status-pill { background: rgba(255, 176, 32, 0.16); color: var(--amber); border-color: rgba(255, 176, 32, 0.45); }
+.warn-pill { background: rgba(255, 77, 77, 0.18); color: var(--coral); border: 1px solid rgba(255, 77, 77, 0.5); }
+.readiness-headline { font-size: 12px; color: var(--muted); margin: 8px 0 8px; line-height: 1.4; }
+.signal-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.signal-chip {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text);
+  background: var(--surface-elev);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+
+.boss-card { border-color: rgba(255, 176, 32, 0.45); }
+.boss-days { background: rgba(255, 176, 32, 0.16); color: var(--amber); border: 1px solid rgba(255, 176, 32, 0.4); }
+.boss-title { font-size: 15px; font-weight: 800; margin-bottom: 6px; }
+.boss-meta { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 7px; }
+
+.mission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+.mission-row:last-child { border-bottom: none; padding-bottom: 0; }
+.mission-title { font-size: 13px; font-weight: 700; }
+.mission-sub { font-size: 11px; color: var(--muted); }
+.mission-done { font-family: var(--mono); font-size: 11px; color: var(--volt); font-weight: 800; }
+
+.radar-wrap { display: flex; justify-content: center; margin: 4px 0 12px; }
+.radar-wrap svg { width: 220px; height: 220px; display: block; }
+.attr-bars { display: flex; flex-direction: column; gap: 7px; }
+.attr-row { display: grid; grid-template-columns: 44px 1fr 28px; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; }
+.attr-label { color: var(--muted); font-weight: 700; }
+.attr-num { text-align: right; color: var(--volt); font-weight: 800; }
+
+.act-card { padding: 9px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.act-card:last-child { border-bottom: none; padding-bottom: 0; }
+.act-summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.act-detail {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--surface-elev);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.act-detail .dk { color: var(--muted); display: block; }
+.act-detail .dv { color: var(--text); font-weight: 800; font-size: 12px; }
+
+.btn-sfx-on { color: var(--volt); border-color: rgba(200, 255, 0, 0.45); }
+
+.xp-pop {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--volt);
+  color: #090b0e;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 900;
+  padding: 6px 14px;
+  border-radius: 999px;
+  z-index: 70;
+  animation: xpFloat 1.1s ease forwards;
+  pointer-events: none;
+}
+@keyframes xpFloat {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.9); }
+  20% { opacity: 1; transform: translate(-50%, 0) scale(1.06); }
+  100% { opacity: 0; transform: translate(-50%, -26px) scale(1); }
+}
+.levelup-banner {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, #11151b 0%, #1d2610 50%, #11151b 100%);
+  border: 1px solid var(--volt);
+  color: var(--volt);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  padding: 10px 18px;
+  border-radius: 12px;
+  z-index: 75;
+}

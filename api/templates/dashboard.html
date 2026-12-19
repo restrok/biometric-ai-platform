@@ -15,6 +15,8 @@
 </head>
 <body data-athlete-id="{{ATHLETE_ID}}">
   <div id="toast" class="toast hidden" role="status"></div>
+  <div id="xp-pop" class="xp-pop hidden" aria-hidden="true">+20 XP</div>
+  <div id="levelup-banner" class="levelup-banner hidden" role="alert"></div>
 
   <main class="shell">
     <header class="topbar">
@@ -26,6 +28,7 @@
         </div>
       </div>
       <div class="top-actions">
+        <button id="btn-sfx" class="btn btn-ghost" type="button" title="Toggle audio chime">SFX</button>
         <button id="btn-install" class="btn btn-volt hidden" type="button">INSTALL</button>
         <button id="btn-sync" class="btn" type="button">SYNC</button>
       </div>
@@ -33,6 +36,24 @@
 
     <!-- TAB 1: HUD -->
     <section class="tab-panel" data-tab="hud">
+      <!-- 0ms Tactical Readiness Hero -->
+      <div id="readiness-card" class="card readiness-card">
+        <div class="readiness-top">
+          <div>
+            <div class="tile-label">Tactical Readiness · 0ms</div>
+            <div class="readiness-score-row">
+              <span id="readiness-score" class="readiness-score">--</span>
+              <span id="readiness-status" class="status-pill">LOADING</span>
+              <span id="false-green-pill" class="warn-pill hidden">FALSE GREEN BB</span>
+            </div>
+          </div>
+          <button id="btn-ask-why" class="btn btn-volt" type="button">ASK WHY →</button>
+        </div>
+        <p id="readiness-headline" class="readiness-headline">Loading latest biometric signals...</p>
+        <div id="readiness-signals" class="signal-chips"></div>
+      </div>
+
+      <!-- XP & Streak Card -->
       <div class="card">
         <div class="xp-hero">
           <div id="hud-level" class="lvl-pill">L1</div>
@@ -54,16 +75,37 @@
         </div>
       </div>
 
+      <!-- Boss Mission Countdown -->
+      <div id="boss-card" class="card boss-card hidden">
+        <div class="card-title">
+          <span>Boss Mission</span>
+          <span id="boss-days" class="boss-days">-- DAYS</span>
+        </div>
+        <div id="boss-title" class="boss-title">--</div>
+        <div class="boss-meta">
+          <span id="boss-vo2">VO2 --</span>
+          <span id="boss-km">0.0 / 25 km</span>
+        </div>
+        <div class="bar amber"><span id="boss-bar" style="width:0%"></span></div>
+      </div>
+
+      <!-- Interactive Daily Micro-Missions -->
+      <div id="daily-missions" class="card">
+        <div class="card-title"><span>Daily Missions</span><span class="num">1-TAP XP</span></div>
+        <div id="daily-missions-list"></div>
+      </div>
+
+      <!-- 4-Tile Readiness Grid -->
       <div class="grid-2">
         <div class="tile">
           <div class="tile-label">HRV RMSSD</div>
           <div id="tile-hrv" class="tile-val cyan">--</div>
-          <div class="tile-sub">ms · latest</div>
+          <div id="tile-hrv-sub" class="tile-sub">ms · latest</div>
         </div>
         <div class="tile">
           <div class="tile-label">Sleep Score</div>
           <div id="tile-sleep" class="tile-val volt">--</div>
-          <div class="tile-sub">0–100 index</div>
+          <div id="tile-sleep-sub" class="tile-sub">0–100 index</div>
         </div>
         <div class="tile">
           <div class="tile-label">Resting HR</div>
@@ -78,12 +120,12 @@
       </div>
 
       <div class="card spark-wrap">
-        <div class="card-title"><span>HRV Trend</span><span class="num">14D</span></div>
+        <div class="card-title"><span>HRV Trend (14D)</span><span id="spark-hrv-meta" class="num">--</span></div>
         <div id="spark-hrv"></div>
       </div>
 
       <div class="card spark-wrap">
-        <div class="card-title"><span>Sleep Trend</span><span class="num">14D</span></div>
+        <div class="card-title"><span>Sleep Trend (14D)</span><span id="spark-sleep-meta" class="num">--</span></div>
         <div id="spark-sleep"></div>
       </div>
 
@@ -104,8 +146,13 @@
       </div>
     </section>
 
-    <!-- TAB 3: BADGES -->
+    <!-- TAB 3: BADGES & CHARACTER SHEET -->
     <section class="tab-panel hidden" data-tab="badges">
+      <div class="card">
+        <div class="card-title"><span>Character Sheet</span><span class="num">5 ATTRIBUTES</span></div>
+        <div id="attr-radar" class="radar-wrap"></div>
+        <div id="attr-bars" class="attr-bars"></div>
+      </div>
       <div class="card">
         <div class="card-title"><span>Trophy Vault</span><span id="badge-count" class="num">0/11</span></div>
         <div id="badge-grid" class="badge-grid"></div>
@@ -136,13 +183,13 @@
       </div>
 
       <div class="card">
-        <div class="card-title"><span>Recent Activities</span></div>
+        <div class="card-title"><span>Recent Activities</span><span class="num">TAP TO INSPECT</span></div>
         <div id="activities-list"></div>
       </div>
 
       <div class="card">
         <div class="card-title"><span>MCP Endpoint</span><a href="/setup" class="btn btn-ghost">SETUP</a></div>
-        <div class="mcp-box">/mcp/sse · Header: X-API-Key</div>
+        <div class="mcp-box">/mcp/sse · Header: X-API-Key · 20 tools</div>
       </div>
     </section>
   </main>
