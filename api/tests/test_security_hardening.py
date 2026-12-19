@@ -13,7 +13,16 @@ from fastapi.testclient import TestClient
 from main import app
 from src.security.auth import get_current_user
 from src.security.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
+from src.storage.factory import reset_storage_engine
 from src.utils.vault import LocalSecureVault, get_vault
+
+
+@pytest.fixture(autouse=True)
+def _force_local_storage(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("STORAGE_MODE", "local")
+    reset_storage_engine()
+    yield
+    reset_storage_engine()
 
 
 @pytest.fixture(scope="module")
