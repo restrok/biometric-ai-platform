@@ -46,6 +46,14 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         )
         response.headers.setdefault("X-XSS-Protection", "0")
 
+        if request.url.path not in {"/docs", "/redoc", "/openapi.json"}:
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                "script-src 'self' 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; "
+                "worker-src 'self'; frame-ancestors 'none'",
+            )
+
         forwarded_proto = request.headers.get("x-forwarded-proto", "").lower()
         enable_hsts = os.getenv("ENABLE_HSTS", "false").lower() in ("true", "1", "yes")
         if forwarded_proto == "https" or enable_hsts:

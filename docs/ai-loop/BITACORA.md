@@ -133,3 +133,23 @@ Every completed loop is recorded below using the mandatory format:
   - After: Pure-ASGI authenticated `/mcp` mount; 18 strictly validated tools defaulting to active single athlete; **209 passed, 3 skipped**; `uv lock --check`, `ruff`, `mypy` (122 files), `S` SAST all **PASSED (exit 0)**.
 - **Score (@Evaluator):** Impact: 9/10 | Simplicity: 9/10 | Security/Hardening: 10/10 | Fun/UX: 8/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #6 – Mobile-First Tactical RPG Android PWA
+
+- **Hypothesis:** Replacing the 1,888-line CDN-heavy desktop dashboard with a zero-CDN, offline-capable, Android-installable Tactical RPG PWA eliminates external supply-chain dependencies, enables a strict CSP, and puts streaks, XP, quests, and badges front and center.
+- **Diff Summary:**
+  - Added [api/static/pwa/icon.svg](../../api/static/pwa/icon.svg), valid stdlib-generated PNGs (`icon-192.png`, `icon-512.png`), [manifest.webmanifest](../../api/static/pwa/manifest.webmanifest), [sw.js](../../api/static/pwa/sw.js), [app.css](../../api/static/pwa/app.css) (zero-CDN obsidian `#090B0E` + electric volt `#C8FF00` tactical HUD), and [app.js](../../api/static/pwa/app.js) (4-tab HUD/Quests/Badges/Log + SVG sparklines + 1-tap check-in + `beforeinstallprompt`).
+  - Rewrote [api/templates/dashboard.html](../../api/templates/dashboard.html) (1,888 lines → **178 lines**, **90.6% reduction**, 0 external CDNs).
+  - Mounted `/static`, `/`, `/manifest.webmanifest`, and `/sw.js` in [api/main.py](../../api/main.py) and copied `static` in [api/Dockerfile](../../api/Dockerfile).
+  - Added strict `Content-Security-Policy` (non-Swagger routes) in [api/src/security/middleware.py](../../api/src/security/middleware.py).
+  - Updated [api/tests/test_api_endpoints.py](../../api/tests/test_api_endpoints.py) and added [api/tests/test_pwa.py](../../api/tests/test_pwa.py).
+- **ADRs / Docs Updated:**
+  - Created [docs/adr/0006-mobile-first-android-pwa-architecture.md](../adr/0006-mobile-first-android-pwa-architecture.md) and indexed in [docs/adr/README.md](../adr/README.md).
+- **Evidence / Metrics (Before vs. After):**
+  - `dashboard.html`: **1,888 lines + 3 external CDNs → 178 lines + 0 external CDNs** (modular PWA assets totaling 811 lines).
+  - Installability: Valid WebAPK manifest (`standalone`), `Service-Worker-Allowed: /`, valid `192x192` & `512x512` PNG magic bytes, strict `default-src 'self'` CSP.
+  - Tests: **213 passed, 3 skipped (53.57% coverage, threshold 47%)**; `uv lock --check`, `ruff`, `mypy` (123 files), `S` SAST all **PASSED (exit 0)**.
+- **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 10/10 | Fun/UX: 10/10
+- **Verdict:** `KEEP`

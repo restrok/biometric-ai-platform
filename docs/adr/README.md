@@ -16,3 +16,4 @@ Before implementing a structural change (for example: Single-Athlete pivot, cach
 | [0003](0003-analysis-pipeline-caching-and-targeted-routing.md) | Analysis Pipeline Caching, Persistent DuckDB & Targeted Routing | Accepted | 2026-12-19 | Loop #3 |
 | [0004](0004-biometric-gamification-engine.md) | Biometric Gamification Engine | Accepted | 2026-12-19 | Loop #4 |
 | [0005](0005-mcp-first-consolidation-and-hardening.md) | MCP-First Consolidation, Gamification Tools & ASGI Auth Hardening | Accepted | 2026-12-19 | Loop #5 |
+| [0006](0006-mobile-first-android-pwa-architecture.md) | Mobile-First Android PWA Architecture (Zero-CDN Tactical HUD) | Accepted | 2026-12-19 | Loop #6 |

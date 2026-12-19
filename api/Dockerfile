@@ -40,6 +40,7 @@ RUN groupadd -g 10001 appgroup && \
 # Copy application code and virtual environment
 COPY --chown=appuser:appgroup . .
 COPY --chown=appuser:appgroup templates /app/templates
+COPY --chown=appuser:appgroup static /app/static
 COPY --from=builder --chown=appuser:appgroup /app/.venv /app/.venv
 
 # Ensure PATH includes the virtual environment
