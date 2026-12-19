@@ -73,3 +73,26 @@ Every completed loop is recorded below using the mandatory format:
   - After: Single declarative file + 1-call `PUT /api/v1/athlete` onboarding (legacy endpoints preserved); **194 passed, 3 skipped**; `uv lock --check`, `ruff`, `mypy` (116 files), `S` SAST all **PASSED (exit 0)**.
 - **Score (@Evaluator):** Impact: 9/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 7/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #3 – Analysis Pipeline Optimization (Persistent DuckDB, Caching & Targeted Routing)
+
+- **Hypothesis:** Replacing per-query DuckDB open/close + Pandas conversion with a persistent thread-safe connection, adding TTL caching with write invalidation to local retrieval, and routing single-domain intents to only their relevant specialist cuts both local I/O latency and LLM token/call volume sharply.
+- **Diff Summary:**
+  - Updated [api/src/storage/local_engine.py](../../api/src/storage/local_engine.py) (persistent `threading.RLock`-guarded DuckDB connection, `close()` + `atexit`, `_query_dicts()` direct cursor mapping without Pandas, automatic cache invalidation on writes).
+  - Updated [api/src/storage/factory.py](../../api/src/storage/factory.py) to close storage engines on `reset_storage_engine()`.
+  - Updated [api/src/tools/retriever.py](../../api/src/tools/retriever.py) (thread-safe local TTL cache with `RETRIEVER_CACHE_TTL_SECONDS`, `force_reload` bypass, `invalidate_retriever_cache()`).
+  - Updated [api/src/routers/web_ui.py](../../api/src/routers/web_ui.py) so `invalidate_dashboard_cache()` also clears retriever cache.
+  - Updated [api/src/agent/graph.py](../../api/src/agent/graph.py) (targeted specialist fan-out: 1 specialist for `sleep`/`hrv`/`nutrition`/`activities` vs. 3 for `full`; deterministic greeting/`/sync` pre-router; memory-extractor fast-skip on `none`/`sync`).
+  - Updated [api/tests/test_graph_routing.py](../../api/tests/test_graph_routing.py) and added [api/tests/test_pipeline_performance.py](../../api/tests/test_pipeline_performance.py).
+- **ADRs / Docs Updated:**
+  - Created [docs/adr/0003-analysis-pipeline-caching-and-targeted-routing.md](../adr/0003-analysis-pipeline-caching-and-targeted-routing.md) and indexed in [docs/adr/README.md](../adr/README.md).
+- **Evidence / Metrics (Before vs. After):**
+  - `duckdb_3queries_ms`: **62.65 ms (p95 69.06 ms) → 6.15 ms (p95 6.98 ms)** (**10.2× faster**).
+  - `retrieve_local_ms` (cold): **45.91 ms (p95 66.97 ms) → 11.46 ms (p95 49.20 ms)** (**4.0× faster**).
+  - `retrieve_local_ms` (warm cached): **45.91 ms → 0.316 ms (p95 1.18 ms)** (**145× faster**).
+  - Single-domain LLM specialist calls: **3 → 1 (67% reduction)**; greetings skip both router and memory-extractor LLM calls.
+  - Tests: **203 passed, 3 skipped**; `uv lock --check`, `ruff`, `mypy` (117 files), `S` SAST all **PASSED (exit 0)**.
+- **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 8/10
+- **Verdict:** `KEEP`

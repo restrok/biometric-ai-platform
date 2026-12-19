@@ -5,6 +5,7 @@ import contextlib
 import functools
 import logging
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -34,6 +35,21 @@ config = get_config()
 
 # Cache clients per project to reduce initialization overhead
 _bq_clients: dict[str, bigquery.Client] = {}
+
+# Thread-safe TTL cache for local biometric retrieval
+_local_cache: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
+_local_cache_lock = threading.Lock()
+
+
+def invalidate_retriever_cache(user_id: str | None = None) -> None:
+    """Invalidates cached local biometric context for one user or all users."""
+    with _local_cache_lock:
+        if user_id is None:
+            _local_cache.clear()
+            return
+        stale_keys = [k for k in _local_cache if k[0] == user_id]
+        for k in stale_keys:
+            _local_cache.pop(k, None)
 
 
 def get_bq_client(project_id: str | None = None) -> bigquery.Client:
@@ -123,8 +139,26 @@ def retrieve_biometric_data(
         A dictionary containing the user's biometric context.
     """
     if os.getenv("STORAGE_MODE") == "local":
-        return _retrieve_biometric_data_local(
-            user_id=user_id or "default_user",
+        eff_user = user_id or "default_user"
+        ttl_seconds = float(os.getenv("RETRIEVER_CACHE_TTL_SECONDS", "60"))
+        cache_key_local = (
+            eff_user,
+            limit,
+            offset,
+            activity_type,
+            start_date,
+            end_date,
+            include_telemetry,
+        )
+        if not force_reload and ttl_seconds > 0:
+            now = time.monotonic()
+            with _local_cache_lock:
+                entry = _local_cache.get(cache_key_local)
+                if entry is not None and (now - entry[0]) < ttl_seconds:
+                    return dict(entry[1])
+
+        result = _retrieve_biometric_data_local(
+            user_id=eff_user,
             limit=limit,
             offset=offset,
             activity_type=activity_type,
@@ -132,6 +166,10 @@ def retrieve_biometric_data(
             end_date=end_date,
             include_telemetry=include_telemetry,
         )
+        if ttl_seconds > 0:
+            with _local_cache_lock:
+                _local_cache[cache_key_local] = (time.monotonic(), dict(result))
+        return result
 
     cache_key = (
         f"{user_id}_forced_{time.time()}"

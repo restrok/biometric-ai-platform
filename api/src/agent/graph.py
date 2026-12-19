@@ -226,7 +226,7 @@ def node_router(state: AgentState) -> dict[str, Any]:
         last_message.lower() if isinstance(last_message, str) else str(last_message).lower()
     )
 
-    sync_commands = ["/garmin_sync", "/garmin_sync_full", "/garmin_login", "sync garmin"]
+    sync_commands = ["/sync", "/garmin_sync", "/garmin_sync_full", "/garmin_login", "sync garmin"]
     if any(cmd in last_msg_str for cmd in sync_commands):
         log.info(f"🎯 Hardcoded Override: SYNC intent detected for command: {last_msg_str}")
         return {
@@ -234,6 +234,17 @@ def node_router(state: AgentState) -> dict[str, Any]:
             "loop_count": 0,
             "ds_loop_count": 0,
             "usage_stats": {"router_rationale": f"Hardcoded override for {last_msg_str}"},
+        }
+
+    # Fast deterministic pre-router for unmistakable greetings / acknowledgments
+    stripped_msg = last_msg_str.strip(" !.,?¡¿")
+    if stripped_msg in {"hi", "hello", "hola", "hey", "thanks", "gracias", "ok", "buenas"}:
+        log.info(f"⚡ Fast pre-router: NONE intent for greeting '{stripped_msg}'")
+        return {
+            "intent": "none",
+            "loop_count": 0,
+            "ds_loop_count": 0,
+            "usage_stats": {"router_rationale": "Fast greeting pre-router"},
         }
 
     # Autonomous background runs (Discovery / Proactive Check-In) already specify their exact intent
@@ -1128,6 +1139,18 @@ def node_memory_extractor(state: AgentState) -> dict[str, Any]:
     t0 = time.time()
     user_id = state.get("user_id", "unknown")
 
+    # Fast-skip memory extraction on non-biometric/sync intents
+    if state.get("intent") in {"none", "sync"}:
+        log.info(f"⚡ Fast-skipping memory extraction for intent '{state.get('intent')}'.")
+        return {
+            "messages": [
+                SystemMessage(
+                    content="Skipped memory extraction for lightweight intent.",
+                    additional_kwargs={"is_memory_extraction": True},
+                )
+            ]
+        }
+
     # Skip memory extraction on autonomous/proactive prompts so we only extract facts from real user messages
     human_msg = next((m for m in reversed(state["messages"]) if m.type == "human"), None)
     if human_msg:
@@ -1292,9 +1315,9 @@ workflow.add_edge(START, "router")
 workflow.add_edge("router", "retriever")
 
 
-# Conditional fan-out: Short-circuit if intent is NONE, SYNC, PLANNING, PROFILE or CHECKIN
+# Conditional fan-out: Short-circuit or route ONLY to relevant domain specialist(s)
 def route_from_retriever(state: AgentState) -> str | list[str]:
-    """Short-circuits specialized agents if no biometric data is needed."""
+    """Routes each intent to the minimal specialist subset needed for accuracy and speed."""
     intent = state.get("intent", "full")
 
     if intent == "discovery":
@@ -1305,7 +1328,18 @@ def route_from_retriever(state: AgentState) -> str | list[str]:
         log.info(f"⏭️ Intent is {intent.upper()}. Short-circuiting specialized agents.")
         return "analyzer"
 
-    log.info(f"🔀 Intent is {intent.upper()}. Fanning out to specialized agents.")
+    targeted_map: dict[str, list[str]] = {
+        "sleep": ["sleep_recovery"],
+        "hrv": ["sleep_recovery"],
+        "nutrition": ["metabolic_nutrition"],
+        "activities": ["injury_prevention"],
+    }
+    if intent in targeted_map:
+        selected = targeted_map[intent]
+        log.info(f"🎯 Targeted fan-out for {intent.upper()}: {selected}")
+        return selected
+
+    log.info(f"🔀 Intent is {intent.upper()}. Fanning out to all specialized agents.")
     return ["injury_prevention", "sleep_recovery", "metabolic_nutrition"]
 
 

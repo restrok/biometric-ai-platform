@@ -40,5 +40,10 @@ def get_storage_engine(mode: Literal["gcp", "local"] | None = None) -> StorageEn
 def reset_storage_engine() -> None:
     """Resets the singleton storage engine (primarily for testing)."""
     global _storage_engine, _current_mode
+    if _storage_engine is not None and hasattr(_storage_engine, "close"):
+        try:
+            _storage_engine.close()
+        except Exception as e:
+            log.debug(f"Error closing storage engine on reset: {e}")
     _storage_engine = None
     _current_mode = None

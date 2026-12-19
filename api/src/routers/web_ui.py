@@ -822,11 +822,17 @@ _dashboard_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 def invalidate_dashboard_cache(user_id: str | None = None) -> None:
-    """Invalidates the in-memory dashboard cache for a specific user or all users."""
+    """Invalidates the in-memory dashboard and retriever caches for a user or all users."""
     if user_id:
         _dashboard_cache.pop(user_id, None)
     else:
         _dashboard_cache.clear()
+    try:
+        from src.tools.retriever import invalidate_retriever_cache
+
+        invalidate_retriever_cache(user_id)
+    except Exception as e:
+        log.debug(f"Could not invalidate retriever cache: {e}")
 
 
 @router.post("/dashboard/cache/invalidate")
