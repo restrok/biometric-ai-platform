@@ -193,3 +193,21 @@ Every completed loop is recorded below using the mandatory format:
   - After: **217 passed, 3 skipped**; `uv lock --check`, `ruff`, `mypy` (124 files), `S` SAST all **PASSED (exit 0)**; single-pass coach mode, zero-CDN Markdown rendering, single-fetch dashboard, tempdir fallback for legacy root tokens. *(Live post-deploy latency verified in homelab right after this commit.)*
 - **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 10/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #9 – Rollback Guardrails, GCP Sleep/Gamification Parity & Async FinOps
+
+- **Hypothesis:** Adding automated image snapshotting + smoke-test rollback gates protects every homelab deploy; moving FinOps BigQuery inserts to a daemon thread eliminates synchronous tail latency; joining deduplicated `sleep_history` into `GCPStorageEngine.get_daily_physiology()` and persisting `gamification_state` in Firestore gives live GCP users complete sleep & RPG persistence; and migrating `.where(...)` to `FieldFilter(...)` removes deprecation warnings.
+- **Diff Summary:**
+  - Created [docs/ai-loop/ROLLBACK.md](ROLLBACK.md) and [scripts/deploy_homelab_safe.sh](../../scripts/deploy_homelab_safe.sh) (`rollback-prev` snapshot, `loop-NN` tags, HTTP 200 smoke checks, auto-rollback).
+  - Updated [api/src/utils/finops.py](../../api/src/utils/finops.py) to dispatch BigQuery `insert_rows_json` asynchronously on a daemon thread.
+  - Updated [api/src/storage/gcp_engine.py](../../api/src/storage/gcp_engine.py) (`FieldFilter` migration, deduplicated `hrv_history` + `sleep_history` joins, Firestore `gamification_state` persistence).
+  - Added [api/tests/test_gcp_parity_and_finops.py](../../api/tests/test_gcp_parity_and_finops.py).
+- **ADRs / Docs Updated:**
+  - Created [docs/adr/0007-rollback-guardrails-gcp-parity-and-async-finops.md](../adr/0007-rollback-guardrails-gcp-parity-and-async-finops.md) and indexed in [docs/adr/README.md](../adr/README.md).
+- **Evidence / Metrics (Before vs. After):**
+  - Before: Manual unguarded deploys; synchronous BigQuery FinOps inserts; blank `sleep_score` in GCP PWA; no Firestore `gamification_state`; 3 Firestore deprecation warnings per test run.
+  - After: Automated rollback script with smoke gate; non-blocking FinOps (< 80ms verified under 150ms simulated BQ latency); deduplicated sleep/HRV SQL join; **28/28 targeted tests passed, 0 Firestore warnings**, `mypy` (125 files) & `S` SAST clean.
+- **Score (@Evaluator):** Impact: 9/10 | Simplicity: 9/10 | Security/Hardening: 10/10 | Fun/UX: 9/10
+- **Verdict:** `KEEP`

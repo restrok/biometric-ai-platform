@@ -1,9 +1,9 @@
 # AI Improvement Loop State
 
-- **CURRENT_LOOP:** 8
-- **PHASE:** DONE
-- **ACTIVE_TASK:** Loop 8 – Live homelab performance, Coach Markdown UX & Garmin sync hotfix
-- **NEXT_ATOMIC_STEP:** Verify live homelab latency after redeploy (ready for PR merge to `main`)
+- **CURRENT_LOOP:** 10
+- **PHASE:** PLANNING
+- **ACTIVE_TASK:** Loop 10 – True SSE streaming coach (`/chat/stream`) + quick prompt chips
+- **NEXT_ATOMIC_STEP:** Write ADR-0008, add `POST /chat/stream`, upgrade PWA streaming + quick chips + thread history, and test
 - **BRANCH:** `feat/ai-improvement-loop`
 - **BLOCKERS:** None (note: `pip-audit` blocked by offline sandbox 403 to `pypi.org`; verify in CI)
 
