@@ -19,6 +19,15 @@ from pydantic import BaseModel
 
 from src.storage.base import StorageEngine
 from src.storage.factory import get_storage_engine
+from src.utils.athlete import (
+    AthleteZones,
+    WatchProvider,
+    get_active_athlete_id,
+    is_single_athlete_mode,
+    load_athlete_config,
+    save_athlete_config,
+    sync_athlete_config_to_storage,
+)
 from src.utils.vault import get_vault
 
 log = logging.getLogger(__name__)
@@ -74,6 +83,17 @@ class DeleteAthletePayload(BaseModel):
 class ApiKeyRequest(BaseModel):
     user_id: str
     name: str = "mcp_client"
+
+
+class AthleteUpdatePayload(BaseModel):
+    display_name: str | None = None
+    watch_provider: WatchProvider | None = None
+    resting_hr: int | None = None
+    max_hr: int | None = None
+    weekly_km_target: float | None = None
+    zones: AthleteZones | None = None
+    clothing_preference: str | None = None
+    watch_tokens_json: str | None = None
 
 
 def seed_mock_biometric_data(engine: StorageEngine, user_id: str, provider: str = "garmin") -> None:
@@ -824,14 +844,70 @@ async def dashboard_users() -> dict[str, Any]:
     return {"users": users}
 
 
+@router.get("/api/v1/athlete", tags=["Athlete"])
+async def get_single_athlete() -> dict[str, Any]:
+    """Returns the declarative single-athlete config, profile, goals, and connection status."""
+    cfg = load_athlete_config()
+    athlete_id = get_active_athlete_id()
+    engine = get_storage_engine()
+    vault = get_vault()
+    profile = engine.get_user_profile(athlete_id) or {}
+    goals = engine.get_user_goals(athlete_id)
+    return {
+        "athlete_id": athlete_id,
+        "single_athlete_mode": is_single_athlete_mode(),
+        "config": cfg.model_dump(),
+        "profile": profile,
+        "connected_providers": {
+            "garmin": vault.has_tokens("garmin", athlete_id),
+            "fitbit": vault.has_tokens("fitbit", athlete_id),
+            "google_health": vault.has_tokens("google_health", athlete_id),
+        },
+        "goals": goals,
+    }
+
+
+@router.put("/api/v1/athlete", tags=["Athlete"])
+async def update_single_athlete(payload: AthleteUpdatePayload) -> dict[str, Any]:
+    """Updates declarative single-athlete config and optionally encrypts watch tokens."""
+    from src.utils.athlete import AthleteConfig
+
+    cfg = load_athlete_config()
+    updates = payload.model_dump(exclude_none=True, exclude={"watch_tokens_json"})
+    updated_cfg = AthleteConfig.model_validate({**cfg.model_dump(), **updates})
+    save_athlete_config(updated_cfg)
+
+    engine = get_storage_engine()
+    sync_athlete_config_to_storage(engine)
+
+    tokens_saved = False
+    if payload.watch_tokens_json:
+        try:
+            tok = json.loads(payload.watch_tokens_json)
+        except json.JSONDecodeError as err:
+            raise HTTPException(status_code=400, detail=f"Invalid watch_tokens_json: {err}")
+        get_vault().store_tokens(updated_cfg.watch_provider, updated_cfg.athlete_id, tok)
+        tokens_saved = True
+
+    invalidate_dashboard_cache(updated_cfg.athlete_id)
+    return {
+        "status": "success",
+        "athlete_id": updated_cfg.athlete_id,
+        "config": updated_cfg.model_dump(),
+        "tokens_saved": tokens_saved,
+    }
+
+
 @router.get("/dashboard", response_class=HTMLResponse)
 async def dashboard_page(user_id: str | None = None) -> HTMLResponse:
-    """Renders the dark-mode sports performance dashboard."""
-    engine = get_storage_engine()
-    users = engine.list_users()
-    default_user = str(
-        user_id or (users[0] if users else os.getenv("DEFAULT_USER_ID", "default_user"))
-    )
+    """Renders the mobile-first performance dashboard."""
+    if user_id:
+        default_user = user_id
+    elif is_single_athlete_mode():
+        default_user = get_active_athlete_id()
+    else:
+        users = get_storage_engine().list_users()
+        default_user = str(users[0] if users else get_active_athlete_id())
     content = get_template("dashboard.html").replace("{{ATHLETE_ID}}", default_user)
     return HTMLResponse(content=content)
 
@@ -844,9 +920,11 @@ async def dashboard_data(user_id: str | None = None, force: bool = False) -> dic
     engine = get_storage_engine()
     if user_id:
         target_user = user_id
+    elif is_single_athlete_mode():
+        target_user = get_active_athlete_id()
     else:
         users = engine.list_users()
-        target_user = str(users[0] if users else os.getenv("DEFAULT_USER_ID", "default_user"))
+        target_user = str(users[0] if users else get_active_athlete_id())
 
     now = time.time()
     if not force and target_user in _dashboard_cache:

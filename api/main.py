@@ -85,6 +85,11 @@ from src.agent.proactive import run_proactive_analysis
 from src.routers import tools, web_ui
 from src.tools.etl_job import run_etl
 from src.tools.profile_manager import ZoneUpdate, update_user_zones
+from src.utils.athlete import (
+    get_active_athlete_id,
+    is_single_athlete_mode,
+    sync_athlete_config_to_storage,
+)
 from src.utils.garmin_auth import get_all_garmin_user_ids, refresh_garmin_tokens
 from src.utils.telemetry import get_langfuse_callback, init_otel
 
@@ -152,7 +157,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 time.sleep(sleep_seconds)
 
                 # --- Execution Phase ---
-                user_ids = get_all_garmin_user_ids()
+                if is_single_athlete_mode():
+                    user_ids = [get_active_athlete_id()]
+                else:
+                    user_ids = get_all_garmin_user_ids()
                 for user_id in user_ids:
                     log.info(f"🧠 Running proactive analysis for user: {user_id}")
                     try:
@@ -165,6 +173,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             except Exception as e:
                 log.error(f"❌ Error in auto-sync loop: {e}")
                 time.sleep(300)
+
+    # Sync declarative single-athlete config into storage on startup
+    if is_single_athlete_mode():
+        try:
+            synced_cfg = sync_athlete_config_to_storage()
+            log.info(f"🏃 Active single-athlete mode: {synced_cfg.athlete_id}")
+        except Exception as e:
+            log.warning(f"Could not sync single-athlete config on startup: {e}")
 
     # Start the token refresh loop in the background
     asyncio.create_task(refresh_loop())
@@ -254,14 +270,15 @@ async def update_zones(zones: ZoneUpdate) -> dict[str, Any]:
 
 @app.post("/sync", tags=["ETL"])
 async def trigger_sync(
-    user_id: str = "default_user",
+    user_id: str | None = None,
     days_back: int = Query(default=3, ge=1, le=90),
 ) -> dict[str, Any]:
     """
-    Manually triggers a biometric sync for a specific user.
+    Manually triggers a biometric sync for the active athlete (or specified user_id).
     """
+    effective_user = user_id or get_active_athlete_id()
     try:
-        new_ids = run_etl(user_id=user_id, days_back=days_back)
+        new_ids = run_etl(user_id=effective_user, days_back=days_back)
         count = len(new_ids) if new_ids is not None else 0
         return {"status": "success", "synced_activities": count, "activity_ids": new_ids}
     except HTTPException:
@@ -281,7 +298,7 @@ async def direct_chat(
     x_user_id: str | None = Header(None, alias="X-User-ID"),
 ) -> dict[str, Any]:
     """Direct chat endpoint for the Dashboard and lightweight clients."""
-    user_id = payload.user_id or x_user_id or os.getenv("DEFAULT_USER_ID", "default_user")
+    user_id = payload.user_id or x_user_id or get_active_athlete_id()
     log.info(f"💬 Direct chat request | User: {user_id} | Message: {payload.message[:60]}")
 
     if not payload.message or not payload.message.strip():
@@ -342,7 +359,7 @@ async def openai_chat_completion(
     req: OpenAICompletionRequest, x_user_id: str | None = Header(None, alias="X-User-ID")
 ) -> OpenAICompletionResponse | StreamingResponse:
     """OpenAI-compatible endpoint for chat completions."""
-    user_id = x_user_id or os.getenv("DEFAULT_USER_ID", "default_user")
+    user_id = x_user_id or get_active_athlete_id()
     log.info(f"📩 Incoming request | User: {user_id} | Model: {req.model} | Stream: {req.stream}")
 
     # Extract user messages for the agent

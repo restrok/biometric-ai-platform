@@ -60,6 +60,7 @@ The platform ships with defensive defaults documented in [ADR-0001](docs/adr/000
 - **HTTP & Auth Hardening:** Explicit CORS allow-list (`CORS_ALLOWED_ORIGINS`), defensive security headers + conditional HSTS, sliding-window rate limiting (`RATE_LIMIT_RPM`, `RATE_LIMIT_LLM_RPM`), constant-time `hmac.compare_digest` master key validation, and bounded Pydantic inputs.
 - **Container & Supply-Chain Hygiene:** Non-root multi-stage `Dockerfile` (`appuser`), read-only rootfs and `cap_drop: [ALL]` in `docker-compose.example.yml`, frozen `uv.lock` verification, pinned Trivy scans, and `gitleaks` + `detect-private-key` pre-commit hooks.
 - **Environment template:** Copy [`api/.env.example`](api/.env.example) to `api/.env` and supply your own credentials (no hardcoded OAuth IDs or secrets).
+- **Single-Athlete Mode (ADR-0002):** Defaults to `SINGLE_ATHLETE_MODE=true`. Configure declaratively via `api/athlete.example.json` (`ATHLETE_CONFIG_PATH` / `athlete.json`) or `PUT /api/v1/athlete` without multi-tenant onboarding friction.
 
 ---
 

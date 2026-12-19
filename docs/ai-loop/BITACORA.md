@@ -54,3 +54,22 @@ Every completed loop is recorded below using the mandatory format:
   - After: **190 passed, 3 skipped (49.71% total coverage, threshold 47%)**; `uv lock --check` (215 packages), `ruff check`, `ruff format --check`, `mypy` (114 files), `ruff check --select S --extend-ignore S608,S104`, and `pre-commit run --all-files` (including `gitleaks`, `detect-private-key`, `uv-lock-check`) all **PASSED (exit 0)**; 0 hardcoded OAuth default values; 0 new dependencies; `pip-audit` returned HTTP 403 from PyPI in the offline sandbox environment (must be re-run in CI or networked shell).
 - **Score (@Evaluator):** Impact: 9/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 6/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #2 – Performance Audit & Simplification to Single-Athlete Mode
+
+- **Hypothesis:** Replacing multi-tenant onboarding ceremony with a declarative single-athlete config (`athlete.json` + `GET/PUT /api/v1/athlete`) eliminates onboarding friction while establishing reproducible latency baselines for Loop #3 optimization.
+- **Diff Summary:**
+  - Added [api/src/utils/athlete.py](../../api/src/utils/athlete.py) (`AthleteZones` with monotonic validation, `AthleteConfig`, `is_single_athlete_mode`, atomic `0o600` `save_athlete_config`, `load_athlete_config` with env overrides, `get_active_athlete_id`, `sync_athlete_config_to_storage`).
+  - Added declarative template [api/athlete.example.json](../../api/athlete.example.json).
+  - Wired single-athlete defaults into [api/main.py](../../api/main.py), [api/src/security/auth.py](../../api/src/security/auth.py), and [api/src/routers/web_ui.py](../../api/src/routers/web_ui.py) (`GET/PUT /api/v1/athlete`, encrypted `watch_tokens_json` import).
+  - Updated [api/.env.example](../../api/.env.example) and [README.md](../../README.md).
+  - Added [api/tests/test_single_athlete.py](../../api/tests/test_single_athlete.py) (4 new test cases).
+- **ADRs / Docs Updated:**
+  - Created [docs/adr/0002-single-athlete-mode-and-declarative-config.md](../adr/0002-single-athlete-mode-and-declarative-config.md) and indexed in [docs/adr/README.md](../adr/README.md).
+- **Evidence / Metrics (Before vs. After):**
+  - Before: Multi-user ceremony across onboarding/headers/scheduler; no declarative athlete config; baseline `retrieve_local_ms: mean=45.91ms p95=66.97ms`, `duckdb_3queries_ms: mean=62.65ms p95=69.06ms`.
+  - After: Single declarative file + 1-call `PUT /api/v1/athlete` onboarding (legacy endpoints preserved); **194 passed, 3 skipped**; `uv lock --check`, `ruff`, `mypy` (116 files), `S` SAST all **PASSED (exit 0)**.
+- **Score (@Evaluator):** Impact: 9/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 7/10
+- **Verdict:** `KEEP`

@@ -9,6 +9,7 @@ from fastapi import Header, HTTPException, Security, status
 from fastapi.security import APIKeyHeader
 
 from src.storage.factory import get_storage_engine
+from src.utils.athlete import get_active_athlete_id
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +29,7 @@ def get_current_user(
     3. Otherwise, validates x_api_key via constant-time compare or StorageEngine.
     """
     auth_disabled = os.getenv("AUTH_DISABLED", "false").lower() in ("true", "1", "yes")
-    default_user = os.getenv("DEFAULT_USER_ID", "default_user")
+    default_user = get_active_athlete_id()
 
     effective_user_id = (x_user_id or default_user).strip()
     if not _USER_ID_RE.fullmatch(effective_user_id) or ".." in effective_user_id:
