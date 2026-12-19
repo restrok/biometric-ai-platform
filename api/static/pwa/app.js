@@ -144,15 +144,69 @@
       .join("") || '<div class="row-sub">No activities synced yet.</div>';
   }
 
+  function formatInline(escaped) {
+    return escaped
+      .replace(/`([^`]+)`/g, '<code class="md-code">$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  }
+
+  function renderMarkdown(md) {
+    const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const raw = lines[i];
+      const trimmed = raw.trim();
+      if (!trimmed) { i++; continue; }
+      if (/^---+$/.test(trimmed)) { out.push('<hr class="md-hr">'); i++; continue; }
+      if (trimmed.startsWith("### ")) { out.push(`<h3 class="md-h3">${formatInline(esc(trimmed.slice(4)))}</h3>`); i++; continue; }
+      if (trimmed.startsWith("## ")) { out.push(`<h2 class="md-h2">${formatInline(esc(trimmed.slice(3)))}</h2>`); i++; continue; }
+      if (trimmed.startsWith("# ")) { out.push(`<h1 class="md-h1">${formatInline(esc(trimmed.slice(2)))}</h1>`); i++; continue; }
+
+      // Markdown table
+      if (trimmed.startsWith("|") && i + 1 < lines.length && /^\|?[\s:\-|]+\|?$/.test(lines[i + 1].trim()) && lines[i + 1].includes("-")) {
+        const parseRow = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => formatInline(esc(c.trim())));
+        const headers = parseRow(trimmed);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().startsWith("|")) {
+          rows.push(parseRow(lines[i]));
+          i++;
+        }
+        out.push(
+          `<div class="md-table-wrap"><table class="md-table"><thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+        );
+        continue;
+      }
+
+      // Bullet list
+      if (/^[-*]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+          items.push(`<li>${formatInline(esc(lines[i].trim().replace(/^[-*]\s+/, "")))}</li>`);
+          i++;
+        }
+        out.push(`<ul class="md-ul">${items.join("")}</ul>`);
+        continue;
+      }
+
+      out.push(`<p class="md-p">${formatInline(esc(trimmed))}</p>`);
+      i++;
+    }
+    return out.join("");
+  }
+
   async function loadAll(force = false) {
     try {
       const qs = `user_id=${encodeURIComponent(athleteId)}${force ? "&force=true" : ""}`;
-      const [dResp, gResp] = await Promise.all([
-        fetch(`/dashboard/data?${qs}`),
-        fetch(`/api/v1/gamification/summary?user_id=${encodeURIComponent(athleteId)}`),
-      ]);
+      const dResp = await fetch(`/dashboard/data?${qs}`);
       const data = dResp.ok ? await dResp.json() : {};
-      const gamify = gResp.ok ? await gResp.json() : null;
+      let gamify = data.gamification || null;
+      if (!gamify) {
+        const gResp = await fetch(`/api/v1/gamification/summary?user_id=${encodeURIComponent(athleteId)}`);
+        gamify = gResp.ok ? await gResp.json() : null;
+      }
       renderDashboard(data, gamify);
     } catch (_err) {
       toast("Offline — showing cached state");
@@ -198,7 +252,12 @@
     if (!msg) return;
     const reply = $("coach-reply");
     reply.classList.remove("hidden");
-    reply.textContent = "Analyzing...";
+    const t0 = performance.now();
+    reply.innerHTML = `<div class="coach-meta">COACH · ANALYZING 0.0s</div>`;
+    const timer = setInterval(() => {
+      const secs = ((performance.now() - t0) / 1000).toFixed(1);
+      reply.innerHTML = `<div class="coach-meta">COACH · ANALYZING ${secs}s</div>`;
+    }, 200);
     try {
       const resp = await fetch("/chat", {
         method: "POST",
@@ -206,10 +265,14 @@
         body: JSON.stringify({ message: msg, user_id: athleteId }),
       });
       const out = await resp.json();
-      reply.textContent = out.response || out.detail || "No response.";
+      const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+      const body = out.response || out.detail || "No response.";
+      reply.innerHTML = `<div class="coach-meta">COACH · ${elapsed}s</div>${renderMarkdown(body)}`;
       input.value = "";
     } catch (_err) {
-      reply.textContent = "Coach unavailable offline.";
+      reply.innerHTML = `<div class="coach-meta">COACH · OFFLINE</div><p class="md-p">Coach unavailable offline.</p>`;
+    } finally {
+      clearInterval(timer);
     }
   }
 

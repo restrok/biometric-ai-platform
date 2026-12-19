@@ -295,11 +295,45 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px)); }
   background: #0d1117;
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 10px;
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: pre-wrap;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.45;
 }
+.coach-meta {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--volt);
+  margin-bottom: 8px;
+  text-transform: uppercase;
+}
+.md-h1, .md-h2, .md-h3 { margin: 10px 0 6px; font-weight: 800; line-height: 1.25; }
+.md-h1 { font-size: 15px; color: var(--volt); }
+.md-h2 { font-size: 13px; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.04em; }
+.md-h3 { font-size: 13px; color: var(--text); }
+.md-p { margin: 6px 0; color: var(--text); }
+.md-ul { margin: 6px 0; padding-left: 18px; }
+.md-ul li { margin: 4px 0; }
+.md-hr { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
+.md-code {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--surface-elev);
+  border: 1px solid var(--border);
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--cyan);
+}
+.md-table-wrap { overflow-x: auto; margin: 8px 0; }
+.md-table { width: 100%; border-collapse: collapse; font-size: 12px; font-family: var(--mono); }
+.md-table th, .md-table td {
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.md-table th { background: var(--surface-elev); color: var(--volt); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
+.md-table td strong { color: var(--text); }
 .mcp-box {
   font-family: var(--mono);
   font-size: 11px;

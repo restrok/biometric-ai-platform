@@ -124,3 +124,64 @@ def test_targeted_specialist_routing_reduces_llm_fanout() -> None:
     assert route_from_retriever(_state(intent="hrv")) == ["sleep_recovery"]
     assert route_from_retriever(_state(intent="nutrition")) == ["metabolic_nutrition"]
     assert route_from_retriever(_state(intent="activities")) == ["injury_prevention"]
+
+
+def test_fast_coach_mode_single_pass_and_compact_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FAST_COACH_MODE", "true")
+    mock_model = MagicMock()
+    monkeypatch.setattr(graph_module, "get_chat_model", mock_model)
+
+    # Pure status query skips router LLM
+    routed = node_router(_state(messages=[HumanMessage(content="provide a status report.")]))
+    assert routed["intent"] == "full"
+    assert routed["usage_stats"]["router_rationale"] == "Fast status pre-router"
+
+    # Fast coach mode bypasses specialist fan-out completely
+    for intent in ("full", "sleep", "hrv", "nutrition", "activities"):
+        assert route_from_retriever(_state(intent=intent)) == "analyzer"
+
+    # Short status query skips memory extractor LLM
+    mem_out = node_memory_extractor(
+        _state(messages=[HumanMessage(content="provide a status report.")], intent="full")
+    )
+    assert mem_out["messages"][0].additional_kwargs.get("is_memory_extraction") is True
+    mock_model.assert_not_called()
+
+    # Compact JSON strips nulls, empties, and caps memories at 10
+    compact = graph_module._compact_context_json(
+        {
+            "a": 1,
+            "b": None,
+            "c": {},
+            "d": [],
+            "semantic_memories": [f"m{i}" for i in range(15)],
+        }
+    )
+    assert '"b"' not in compact
+    assert '"c"' not in compact
+    assert '"d"' not in compact
+    assert '"m14"' not in compact
+    assert '"m0"' in compact
+
+
+def test_garmin_token_writer_falls_back_on_permission_error(tmp_path: Path) -> None:
+    import json
+
+    from src.utils.provider_factory import _write_temp_garmin_tokens
+
+    real_open = open
+
+    def flaky_open(file: object, *args: object, **kwargs: object) -> object:
+        if ".garminconnect" in str(file):
+            raise PermissionError("read-only legacy root token")
+        return real_open(file, *args, **kwargs)  # type: ignore[call-overload]
+
+    with (
+        patch("builtins.open", side_effect=flaky_open),
+        patch("tempfile.gettempdir", return_value=str(tmp_path)),
+    ):
+        written = _write_temp_garmin_tokens("fsirio", {"di_token": "tok_fallback"})
+        assert written.parent == tmp_path
+        assert json.loads(written.read_text(encoding="utf-8")) == {"di_token": "tok_fallback"}

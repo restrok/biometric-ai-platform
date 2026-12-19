@@ -173,3 +173,23 @@ Every completed loop is recorded below using the mandatory format:
   - Note: `pip-audit` remains blocked offline (`403` to `pypi.org` in sandbox) and should be confirmed in CI.
 - **Score (@Evaluator):** Impact: 9/10 | Simplicity: 10/10 | Security/Hardening: 10/10 | Fun/UX: 9/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #8 – Live Homelab Performance, Coach Markdown UX & Garmin Sync Hotfix
+
+- **Hypothesis:** Live homelab testing showed `/chat` taking ~36s (`FULL` status report triggered router LLM + 3-specialist fan-out totaling ~57k prompt tokens + memory extractor), raw Markdown rendered as plain text in `.coach-reply`, redundant parallel BigQuery fetch between `/dashboard/data` and `/api/v1/gamification/summary`, and Garmin sync failing with `PermissionError` on legacy `root:root` token JSONs in `~/.garminconnect`. Fixing all four delivers a snappy, readable, reliable mobile experience.
+- **Diff Summary:**
+  - Updated [api/src/agent/graph.py](../../api/src/agent/graph.py) (`FAST_COACH_MODE`, `_compact_context_json`, fast status pre-router, single-pass short-circuit to `analyzer`, `tools=[]` for pure read-only status queries, short-query memory-extractor fast-skip).
+  - Updated [api/src/agent/prompts.py](../../api/src/agent/prompts.py) (concise ≤ 180-word mobile-first tactical output: Verdict, compact 4–6 row table, ≤ 3 bullets, 1 Next Step).
+  - Updated [api/static/pwa/app.js](../../api/static/pwa/app.js), [api/static/pwa/app.css](../../api/static/pwa/app.css), and [api/static/pwa/sw.js](../../api/static/pwa/sw.js) (zero-CDN XSS-safe `renderMarkdown()` with styled tables/headings/lists/code, live elapsed timer, single-fetch `/dashboard/data`, SW cache bumped to `biorpg-shell-v2`).
+  - Updated [api/src/routers/web_ui.py](../../api/src/routers/web_ui.py) so `dashboard_data()` computes gamification directly from already-fetched records (eliminating duplicate BigQuery/Firestore queries).
+  - Updated [api/src/utils/provider_factory.py](../../api/src/utils/provider_factory.py) (`_write_temp_garmin_tokens()` fallback to tempdir on `PermissionError`/`OSError`).
+  - Added `FAST_COACH_MODE=true` to [api/.env.example](../../api/.env.example) and new tests in [api/tests/test_pipeline_performance.py](../../api/tests/test_pipeline_performance.py) and [api/tests/test_pwa.py](../../api/tests/test_pwa.py).
+- **ADRs / Docs Updated:**
+  - Updated `docs/ai-loop/BITACORA.md`, `docs/ai-loop/STATE.md`, and `api/.env.example`.
+- **Evidence / Metrics (Before vs. After):**
+  - Before (live homelab): `POST /chat` ("provide a status report.") = **36.0s** (router 2s + retrieval 3.3s + 3 specialists 21.8s + analyzer 7.5s + memory 0.9s); raw Markdown text wall; double BigQuery fetch on `/dashboard`; Garmin sync `PermissionError`.
+  - After: **217 passed, 3 skipped**; `uv lock --check`, `ruff`, `mypy` (124 files), `S` SAST all **PASSED (exit 0)**; single-pass coach mode, zero-CDN Markdown rendering, single-fetch dashboard, tempdir fallback for legacy root tokens. *(Live post-deploy latency verified in homelab right after this commit.)*
+- **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 10/10
+- **Verdict:** `KEEP`

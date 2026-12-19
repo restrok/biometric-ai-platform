@@ -50,3 +50,16 @@ def test_dashboard_is_zero_cdn_with_strict_csp() -> None:
         csp = resp.headers.get("content-security-policy", "")
         assert "default-src 'self'" in csp
         assert "frame-ancestors 'none'" in csp
+
+
+def test_pwa_js_has_markdown_renderer_and_single_fetch() -> None:
+    with TestClient(app) as tc:
+        js = tc.get("/static/pwa/app.js")
+        assert js.status_code == 200
+        assert "function renderMarkdown(" in js.text
+        assert "md-table" in js.text
+        assert "Promise.all" not in js.text
+
+        sw = tc.get("/sw.js")
+        assert sw.status_code == 200
+        assert "biorpg-shell-v2" in sw.text

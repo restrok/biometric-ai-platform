@@ -969,9 +969,19 @@ async def dashboard_data(user_id: str | None = None, force: bool = False) -> dic
         computed_acwr = round(recent_km / chronic_km, 2) if chronic_km > 0 else 1.0
 
     try:
-        from src.gamification.engine import get_athlete_gamification
+        from src.gamification.engine import compute_gamification_summary
 
-        gamification_data = get_athlete_gamification(engine, target_user).model_dump()
+        prior_g_state = engine.get_gamification_state(target_user)
+        summary_obj, new_g_state = compute_gamification_summary(
+            user_id=target_user,
+            activities=recent_acts,
+            daily_physiology=daily_physio,
+            profile=profile,
+            health_status=health_status,
+            persisted_state=prior_g_state,
+        )
+        engine.save_gamification_state(target_user, new_g_state)
+        gamification_data = summary_obj.model_dump()
     except Exception as e:
         log.warning(f"Failed to compute gamification for {target_user}: {e}")
         gamification_data = None

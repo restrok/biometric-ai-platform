@@ -1,9 +1,9 @@
 # AI Improvement Loop State
 
-- **CURRENT_LOOP:** 7
+- **CURRENT_LOOP:** 8
 - **PHASE:** DONE
-- **ACTIVE_TASK:** All backlog loops (Phase 0 + Loops 1–7) completed and verified
-- **NEXT_ATOMIC_STEP:** None (ready for PR review or Loop 8+ user-directed evolution)
+- **ACTIVE_TASK:** Loop 8 – Live homelab performance, Coach Markdown UX & Garmin sync hotfix
+- **NEXT_ATOMIC_STEP:** Verify live homelab latency after redeploy (ready for PR merge to `main`)
 - **BRANCH:** `feat/ai-improvement-loop`
 - **BLOCKERS:** None (note: `pip-audit` blocked by offline sandbox 403 to `pypi.org`; verify in CI)
 

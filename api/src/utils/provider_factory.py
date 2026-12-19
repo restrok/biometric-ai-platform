@@ -4,6 +4,7 @@ import contextlib
 import json
 import logging
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,27 @@ from src.utils.config import get_secret
 log = logging.getLogger(__name__)
 
 _providers: dict[str, Any] = {}
+
+
+def _write_temp_garmin_tokens(user_id: str, tokens: dict[str, Any]) -> Path:
+    """Writes Garmin tokens to ~/.garminconnect, falling back to tempdir on permission errors."""
+    safe_uid = user_id or "default"
+    primary_dir = Path.home() / ".garminconnect"
+    fallback_dir = Path(tempfile.gettempdir())
+    last_err: OSError | None = None
+    for token_dir in (primary_dir, fallback_dir):
+        try:
+            token_dir.mkdir(parents=True, exist_ok=True)
+            token_file = token_dir / f"garmin_tokens_{safe_uid}.json"
+            with open(token_file, "w", encoding="utf-8") as f:
+                json.dump(tokens, f, indent=4)
+            with contextlib.suppress(OSError):
+                os.chmod(token_file, 0o600)
+            return token_file
+        except OSError as err:
+            last_err = err
+            log.debug(f"Could not write Garmin tokens to {token_dir}: {err}")
+    raise last_err or PermissionError("Unable to write Garmin token file.")
 
 
 def invalidate_provider_cache(user_id: str | None = None) -> None:
@@ -116,13 +138,7 @@ def get_provider(
 
         vault_tokens = get_vault().retrieve_tokens("garmin", target_user)
         if vault_tokens:
-            token_dir = Path.home() / ".garminconnect"
-            token_dir.mkdir(parents=True, exist_ok=True)
-            token_file = token_dir / f"garmin_tokens_{target_user}.json"
-            with open(token_file, "w") as f:
-                json.dump(vault_tokens, f, indent=4)
-            with contextlib.suppress(Exception):
-                os.chmod(token_file, 0o600)
+            token_file = _write_temp_garmin_tokens(target_user, vault_tokens)
             log.info(f"Using Garmin tokens from LocalSecureVault for user: {target_user}")
             provider = GarminProvider(token_path=token_file)
             if hasattr(provider, "client") and not getattr(provider.client, "display_name", None):
@@ -144,13 +160,7 @@ def get_provider(
     if token_json:
         try:
             tokens = json.loads(token_json)
-            token_dir = Path.home() / ".garminconnect"
-            token_dir.mkdir(parents=True, exist_ok=True)
-            token_file = token_dir / f"garmin_tokens_{user_id or 'default'}.json"
-
-            with open(token_file, "w") as f:
-                json.dump(tokens, f, indent=4)
-
+            token_file = _write_temp_garmin_tokens(user_id or "default", tokens)
             log.info(f"Successfully synchronized Garmin tokens for {user_id or 'default'}")
             provider = GarminProvider(token_path=token_file)
             _providers[cache_key] = provider
