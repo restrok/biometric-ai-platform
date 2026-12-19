@@ -2,10 +2,10 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from src.gamification.engine import get_athlete_gamification
+from src.gamification.engine import claim_daily_mission, get_athlete_gamification
 from src.routers.web_ui import invalidate_dashboard_cache
 from src.storage.factory import get_storage_engine
 from src.utils.athlete import get_active_athlete_id
@@ -76,5 +76,27 @@ async def gamification_checkin(
         "user_id": target,
         "checkin_date": checkin_date,
         "newly_unlocked_badges": summary.newly_unlocked_badges,
+        "gamification": summary.model_dump(),
+    }
+
+
+@router.post("/missions/{mission_id}/claim")
+async def gamification_claim_mission(
+    mission_id: str,
+    user_id: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Claims a completed or smart-recovery daily micro-mission once per day."""
+    target = user_id or get_active_athlete_id()
+    engine = get_storage_engine()
+    try:
+        summary, xp_awarded = claim_daily_mission(engine, target, mission_id)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+    invalidate_dashboard_cache(target)
+    return {
+        "status": "success",
+        "user_id": target,
+        "mission_id": mission_id,
+        "xp_awarded": xp_awarded,
         "gamification": summary.model_dump(),
     }

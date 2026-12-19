@@ -1,9 +1,9 @@
 # AI Improvement Loop State
 
-- **CURRENT_LOOP:** 11
+- **CURRENT_LOOP:** 12
 - **PHASE:** PLANNING
-- **ACTIVE_TASK:** Loop 11 – Readiness Score (0–100), 5 RPG Attributes, Boss Mission & Interactive Daily Micro-Missions
-- **NEXT_ATOMIC_STEP:** Write ADR-0009, extend `api/src/gamification/engine.py`, add claim REST endpoint + 2 MCP tools, and test
+- **ACTIVE_TASK:** Loop 12 – Tactical RPG HUD polish (Readiness Hero, Boss Card, SVG Radar, Haptics/SFX, Activity Inspector)
+- **NEXT_ATOMIC_STEP:** Upgrade `dashboard.html`, `app.css`, `app.js`, bump `sw.js` to `biorpg-shell-v3`, update `test_pwa.py`, verify, and commit
 - **BRANCH:** `feat/ai-improvement-loop`
 - **BLOCKERS:** None (note: `pip-audit` blocked by offline sandbox 403 to `pypi.org`; verify in CI)
 

@@ -19,3 +19,4 @@ Before implementing a structural change (for example: Single-Athlete pivot, cach
 | [0006](0006-mobile-first-android-pwa-architecture.md) | Mobile-First Android PWA Architecture (Zero-CDN Tactical HUD) | Accepted | 2026-12-19 | Loop #6 |
 | [0007](0007-rollback-guardrails-gcp-parity-and-async-finops.md) | Rollback Guardrails, GCP Sleep/Gamification Parity & Async FinOps | Accepted | 2026-12-19 | Loop #9 |
 | [0008](0008-sse-streaming-coach-and-quick-prompts.md) | SSE Streaming Coach (`/chat/stream`) & Quick Prompt Chips | Accepted | 2026-12-19 | Loop #10 |
+| [0009](0009-tactical-readiness-rpg-attributes-and-daily-missions.md) | Tactical Readiness Score, RPG Attributes, Boss Mission & Daily Micro-Missions | Accepted | 2026-12-19 | Loop #11 |

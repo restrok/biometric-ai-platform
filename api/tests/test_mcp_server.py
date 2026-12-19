@@ -10,9 +10,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.mcp_server import (
+    mcp_claim_daily_mission,
     mcp_daily_checkin,
     mcp_get_athlete_profile,
     mcp_get_gamification_status,
+    mcp_get_readiness_brief,
     mcp_get_weekly_quests,
     mcp_query_macro_load_history,
     mcp_retrieve_biometric_data,
@@ -65,6 +67,15 @@ def test_mcp_gamification_checkin_and_profile_tools(tmp_path: Path) -> None:
         prof_data = json.loads(mcp_get_athlete_profile())
         assert prof_data["athlete_id"] == "mcp_runner"
         assert "config" in prof_data
+
+        brief = json.loads(mcp_get_readiness_brief())
+        assert brief["user_id"] == "mcp_runner"
+        assert 0 <= brief["readiness"]["score"] <= 100
+        assert "aerobic" in brief["attributes"]
+
+        claimed = json.loads(mcp_claim_daily_mission("daily_mobility"))
+        assert claimed["status"] == "success"
+        assert claimed["xp_awarded"] == 20
         reset_storage_engine()
 
 

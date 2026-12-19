@@ -979,6 +979,7 @@ async def dashboard_data(user_id: str | None = None, force: bool = False) -> dic
             profile=profile,
             health_status=health_status,
             persisted_state=prior_g_state,
+            goals=goals,
         )
         engine.save_gamification_state(target_user, new_g_state)
         gamification_data = summary_obj.model_dump()

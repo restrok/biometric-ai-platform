@@ -10,7 +10,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from src.gamification.engine import get_athlete_gamification
+from src.gamification.engine import claim_daily_mission, get_athlete_gamification
 from src.storage.factory import get_storage_engine
 from src.tools.analytics import analyze_activity_efficiency, analyze_activity_stages
 from src.tools.etl_tool import sync_biometric_data
@@ -394,5 +394,49 @@ def mcp_get_athlete_profile(user_id: str | None = None) -> str:
         cfg = load_athlete_config()
         profile = get_storage_engine().get_user_profile(uid) or {}
         return json.dumps({"athlete_id": uid, "config": cfg.model_dump(), "profile": profile})
+    except ValueError as err:
+        return _json_error("validation_error", str(err))
+
+
+@mcp_server.tool()
+def mcp_get_readiness_brief(user_id: str | None = None) -> str:
+    """Returns instant 0ms readiness verdict (0-100), false-green guard, RPG attributes, and boss mission."""
+    try:
+        uid = _resolve_athlete_id(user_id)
+        summary = get_athlete_gamification(get_storage_engine(), uid)
+        return json.dumps(
+            {
+                "user_id": uid,
+                "level": summary.level,
+                "rank": summary.rank,
+                "streak": summary.streak.model_dump(),
+                "readiness": summary.readiness.model_dump(),
+                "attributes": summary.attributes.model_dump(),
+                "boss_mission": summary.boss_mission.model_dump() if summary.boss_mission else None,
+                "daily_missions": [m.model_dump() for m in summary.daily_missions],
+            }
+        )
+    except ValueError as err:
+        return _json_error("validation_error", str(err))
+
+
+@mcp_server.tool()
+def mcp_claim_daily_mission(mission_id: str, user_id: str | None = None) -> str:
+    """Claims a claimable daily micro-mission (daily_mobility or daily_action on recovery days)."""
+    try:
+        uid = _resolve_athlete_id(user_id)
+        mid = _validate_text(mission_id, "mission_id", 64)
+        summary, xp_awarded = claim_daily_mission(get_storage_engine(), uid, mid)
+        invalidate_retriever_cache(uid)
+        return json.dumps(
+            {
+                "status": "success",
+                "user_id": uid,
+                "mission_id": mid,
+                "xp_awarded": xp_awarded,
+                "total_xp": summary.total_xp,
+                "level": summary.level,
+            }
+        )
     except ValueError as err:
         return _json_error("validation_error", str(err))

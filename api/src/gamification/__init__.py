@@ -1,11 +1,16 @@
 """Biometric gamification engine package."""
 
 from src.gamification.engine import (
+    AthleteAttributes,
     BadgeStatus,
+    BossMission,
+    DailyMission,
     GamificationSummary,
+    ReadinessAssessment,
     StreakInfo,
     WeeklyQuest,
     XpEvent,
+    claim_daily_mission,
     compute_gamification_summary,
     get_athlete_gamification,
     level_from_xp,
@@ -14,11 +19,16 @@ from src.gamification.engine import (
 )
 
 __all__ = [
+    "AthleteAttributes",
     "BadgeStatus",
+    "BossMission",
+    "DailyMission",
     "GamificationSummary",
+    "ReadinessAssessment",
     "StreakInfo",
     "WeeklyQuest",
     "XpEvent",
+    "claim_daily_mission",
     "compute_gamification_summary",
     "get_athlete_gamification",
     "level_from_xp",

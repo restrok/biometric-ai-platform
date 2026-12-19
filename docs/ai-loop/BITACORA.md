@@ -196,6 +196,24 @@ Every completed loop is recorded below using the mandatory format:
 
 ---
 
+## Loop #11 – Tactical Readiness Score, RPG Attributes, Boss Mission & Daily Micro-Missions
+
+- **Hypothesis:** Adding an instant 0 ms Readiness Score (with Body Battery false-green guard), 5 real-data RPG attributes, a Boss Mission countdown tied to the athlete's active goal, claimable Daily Micro-Missions, and synced-day streak continuity makes the daily game loop genuinely fun, honest, and actionable before any LLM call runs.
+- **Diff Summary:**
+  - Extended [api/src/gamification/engine.py](../../api/src/gamification/engine.py) & [api/src/gamification/__init__.py](../../api/src/gamification/__init__.py) with `ReadinessAssessment`, `AthleteAttributes`, `BossMission`, `DailyMission`, `claim_daily_mission()`, and synced-day streak fix.
+  - Added `POST /api/v1/gamification/missions/{mission_id}/claim` in [api/src/routers/gamification.py](../../api/src/routers/gamification.py) and passed `goals=goals` in [api/src/routers/web_ui.py](../../api/src/routers/web_ui.py).
+  - Added `mcp_get_readiness_brief` and `mcp_claim_daily_mission` to [api/src/mcp_server.py](../../api/src/mcp_server.py) (**20 MCP tools total**).
+  - Updated [api/tests/test_gamification.py](../../api/tests/test_gamification.py) and [api/tests/test_mcp_server.py](../../api/tests/test_mcp_server.py).
+- **ADRs / Docs Updated:**
+  - Created [docs/adr/0009-tactical-readiness-rpg-attributes-and-daily-missions.md](../adr/0009-tactical-readiness-rpg-attributes-and-daily-missions.md) and indexed in [docs/adr/README.md](../adr/README.md).
+- **Evidence / Metrics (Before vs. After):**
+  - Before: No 0 ms readiness score, no RPG attributes, no goal Boss Mission, no interactive daily missions, streak stuck at `1d` between workouts despite daily syncs.
+  - After: Deterministic 0–100 Readiness + False-Green Guard, 5 attributes (`AER/PWR/REC/SLP/DSC`), Boss Mission countdown, idempotent claimable Daily Missions (+20/+35 XP), 20 MCP tools; **8/8 targeted tests passed**, `mypy` (126 files) & `S` SAST clean.
+- **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 10/10
+- **Verdict:** `KEEP`
+
+---
+
 ## Loop #9 – Rollback Guardrails, GCP Sleep/Gamification Parity & Async FinOps
 
 - **Hypothesis:** Adding automated image snapshotting + smoke-test rollback gates protects every homelab deploy; moving FinOps BigQuery inserts to a daemon thread eliminates synchronous tail latency; joining deduplicated `sleep_history` into `GCPStorageEngine.get_daily_physiology()` and persisting `gamification_state` in Firestore gives live GCP users complete sleep & RPG persistence; and migrating `.where(...)` to `FieldFilter(...)` removes deprecation warnings.
@@ -226,5 +244,23 @@ Every completed loop is recorded below using the mandatory format:
 - **Evidence / Metrics (Before vs. After):**
   - Before: Blocking `POST /chat` waits silently until full completion; manual typing on mobile.
   - After: Live SSE token streaming (`meta` → `token` → `done`, `X-Accel-Buffering: no`), progressive Markdown rendering, 4 1-tap quick prompt chips, 5-turn thread; **23/23 targeted tests passed**, `mypy` (126 files) & `S` SAST clean.
+- **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 10/10
+- **Verdict:** `KEEP`
+
+---
+
+## Loop #11 – Tactical Readiness Score, RPG Attributes, Boss Mission & Daily Micro-Missions
+
+- **Hypothesis:** Adding an instant 0 ms Readiness Score (with Body Battery false-green guard), 5 real-data RPG attributes, a Boss Mission countdown tied to the athlete's active goal, claimable Daily Micro-Missions, and synced-day streak continuity makes the daily game loop genuinely fun, honest, and actionable before any LLM call runs.
+- **Diff Summary:**
+  - Extended [api/src/gamification/engine.py](../../api/src/gamification/engine.py) & [api/src/gamification/__init__.py](../../api/src/gamification/__init__.py) with `ReadinessAssessment`, `AthleteAttributes`, `BossMission`, `DailyMission`, `claim_daily_mission()`, and synced-day streak fix.
+  - Added `POST /api/v1/gamification/missions/{mission_id}/claim` in [api/src/routers/gamification.py](../../api/src/routers/gamification.py) and passed `goals=goals` in [api/src/routers/web_ui.py](../../api/src/routers/web_ui.py).
+  - Added `mcp_get_readiness_brief` and `mcp_claim_daily_mission` to [api/src/mcp_server.py](../../api/src/mcp_server.py) (**20 MCP tools total**).
+  - Updated [api/tests/test_gamification.py](../../api/tests/test_gamification.py) and [api/tests/test_mcp_server.py](../../api/tests/test_mcp_server.py).
+- **ADRs / Docs Updated:**
+  - Created [docs/adr/0009-tactical-readiness-rpg-attributes-and-daily-missions.md](../adr/0009-tactical-readiness-rpg-attributes-and-daily-missions.md) and indexed in [docs/adr/README.md](../adr/README.md).
+- **Evidence / Metrics (Before vs. After):**
+  - Before: No 0 ms readiness score, no RPG attributes, no goal Boss Mission, no interactive daily missions, streak stuck at `1d` between workouts despite daily syncs.
+  - After: Deterministic 0–100 Readiness + False-Green Guard, 5 attributes (`AER/PWR/REC/SLP/DSC`), Boss Mission countdown, idempotent claimable Daily Missions (+20/+35 XP), 20 MCP tools; **8/8 targeted tests passed**, `mypy` (126 files) & `S` SAST clean.
 - **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 10/10
 - **Verdict:** `KEEP`
