@@ -155,6 +155,12 @@ class LocalStorageEngine(StorageEngine):
                     channel TEXT NOT NULL,
                     user_id TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS gamification_state (
+                    user_id TEXT PRIMARY KEY,
+                    state_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
             """)
 
     def _init_duckdb(self) -> None:
@@ -731,6 +737,7 @@ class LocalStorageEngine(StorageEngine):
             "calibration_markers": "DELETE FROM calibration_markers WHERE user_id = ?",
             "health_status": "DELETE FROM health_status WHERE user_id = ?",
             "api_keys": "DELETE FROM api_keys WHERE user_id = ?",
+            "gamification_state": "DELETE FROM gamification_state WHERE user_id = ?",
         }
         with self._get_sqlite_conn() as conn:
             for table, del_sql in delete_queries.items():
@@ -800,3 +807,34 @@ class LocalStorageEngine(StorageEngine):
                 """,
                 (alert_key, alert_type, date_str, payload_hash, ts, channel, user_id),
             )
+
+    # --- Gamification State ---
+    def get_gamification_state(self, user_id: str) -> dict[str, Any]:
+        with self._get_sqlite_conn() as conn:
+            row = conn.execute(
+                "SELECT state_json FROM gamification_state WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if row and row["state_json"]:
+                try:
+                    loaded = json.loads(row["state_json"])
+                    if isinstance(loaded, dict):
+                        return loaded
+                except json.JSONDecodeError:
+                    return {}
+            return {}
+
+    def save_gamification_state(self, user_id: str, state: dict[str, Any]) -> None:
+        now_str = datetime.now(UTC).isoformat()
+        with self._get_sqlite_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO gamification_state (user_id, state_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    state_json = excluded.state_json,
+                    updated_at = excluded.updated_at
+                """,
+                (user_id, json.dumps(state), now_str),
+            )
+            conn.commit()

@@ -14,3 +14,4 @@ Before implementing a structural change (for example: Single-Athlete pivot, cach
 | [0001](0001-repository-and-runtime-security-hardening.md) | Repository and Runtime Security Hardening Baseline | Accepted | 2026-12-19 | Loop #1 |
 | [0002](0002-single-athlete-mode-and-declarative-config.md) | Declarative Single-Athlete Mode | Accepted | 2026-12-19 | Loop #2 |
 | [0003](0003-analysis-pipeline-caching-and-targeted-routing.md) | Analysis Pipeline Caching, Persistent DuckDB & Targeted Routing | Accepted | 2026-12-19 | Loop #3 |
+| [0004](0004-biometric-gamification-engine.md) | Biometric Gamification Engine | Accepted | 2026-12-19 | Loop #4 |

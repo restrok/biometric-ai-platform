@@ -968,6 +968,14 @@ async def dashboard_data(user_id: str | None = None, force: bool = False) -> dic
         )
         computed_acwr = round(recent_km / chronic_km, 2) if chronic_km > 0 else 1.0
 
+    try:
+        from src.gamification.engine import get_athlete_gamification
+
+        gamification_data = get_athlete_gamification(engine, target_user).model_dump()
+    except Exception as e:
+        log.warning(f"Failed to compute gamification for {target_user}: {e}")
+        gamification_data = None
+
     raw_payload = {
         "user_id": target_user,
         "profile": profile,
@@ -978,6 +986,7 @@ async def dashboard_data(user_id: str | None = None, force: bool = False) -> dic
         "macro_load": macro_load,
         "acwr": computed_acwr,
         "weekly_km": weekly_km,
+        "gamification": gamification_data,
     }
     sanitized = _sanitize_for_json(raw_payload)
     _dashboard_cache[target_user] = (now, sanitized)

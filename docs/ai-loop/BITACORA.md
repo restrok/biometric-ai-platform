@@ -96,3 +96,22 @@ Every completed loop is recorded below using the mandatory format:
   - Tests: **203 passed, 3 skipped**; `uv lock --check`, `ruff`, `mypy` (117 files), `S` SAST all **PASSED (exit 0)**.
 - **Score (@Evaluator):** Impact: 10/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 8/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #4 – Backend Gamification Engine (XP, Streaks, Badges & Quests)
+
+- **Hypothesis:** Turning real biometric habits (Zone 2 aerobic runs, sleep ≥ 80, HRV resilience, ACWR sweet-spot, daily check-ins) into RPG progression, Duolingo-style streaks with smart recovery Freeze Shields, badges, and weekly quests makes using the platform engaging without fabricating metrics.
+- **Diff Summary:**
+  - Added [api/src/gamification/engine.py](../../api/src/gamification/engine.py) and [api/src/gamification/__init__.py](../../api/src/gamification/__init__.py) (pure-domain XP/level curve, 6 RPG ranks, Freeze-Shield streaks, 11 biometric badges, 3 rolling weekly quests).
+  - Added `gamification_state` SQLite table and default hooks in [api/src/storage/base.py](../../api/src/storage/base.py) and [api/src/storage/local_engine.py](../../api/src/storage/local_engine.py) (including cascade deletion in `delete_user_data`).
+  - Added [api/src/routers/gamification.py](../../api/src/routers/gamification.py) (`/api/v1/gamification/{summary,badges,quests,checkin}` with strict Pydantic bounds) and registered in [api/main.py](../../api/main.py).
+  - Embedded `"gamification"` payload in `/dashboard/data` ([api/src/routers/web_ui.py](../../api/src/routers/web_ui.py)).
+  - Added [api/tests/test_gamification.py](../../api/tests/test_gamification.py).
+- **ADRs / Docs Updated:**
+  - Created [docs/adr/0004-biometric-gamification-engine.md](../adr/0004-biometric-gamification-engine.md) and indexed in [docs/adr/README.md](../adr/README.md).
+- **Evidence / Metrics (Before vs. After):**
+  - Before: Purely diagnostic telemetry; 0 gamification mechanics, 0 badges, 0 quests, 0 streaks.
+  - After: 11 real biometric badges, 3 weekly quests, 6 RPG ranks, smart recovery Freeze Shields, 4 validated REST endpoints; **206 passed, 3 skipped**; `uv lock --check`, `ruff`, `mypy` (121 files), `S` SAST all **PASSED (exit 0)**.
+- **Score (@Evaluator):** Impact: 9/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 9/10
+- **Verdict:** `KEEP`

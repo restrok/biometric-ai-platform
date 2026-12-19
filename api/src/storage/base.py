@@ -152,3 +152,12 @@ class StorageEngine(ABC):
         sent_at: Any = None,
     ) -> None:
         """Records a dispatched alert into alert_dispatch_log."""
+
+    # --- Gamification State (default hooks for non-local engines) ---
+    def get_gamification_state(self, user_id: str) -> dict[str, Any]:
+        """Retrieves persisted gamification metadata (best_streak, unlock timestamps)."""
+        return {}
+
+    def save_gamification_state(self, user_id: str, state: dict[str, Any]) -> None:
+        """Persists gamification metadata for the athlete."""
+        return None
