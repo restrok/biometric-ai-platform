@@ -1,0 +1,13 @@
+# Architecture Decision Records (ADRs)
+
+Every significant architectural, security, data-model, or stack decision in `biometric-ai-platform` is recorded here as an ADR.
+
+## ADR Gate Policy
+
+Before implementing a structural change (for example: Single-Athlete pivot, caching/async pipeline redesign, gamification schema, MCP-First + PWA pivot, or runtime/container hardening), `@Architect` must draft or update an ADR using [0000-adr-template.md](0000-adr-template.md) and index it below.
+
+## Index
+
+| ID | Title | Status | Date | Loop |
+| :--- | :--- | :--- | :--- | :--- |
+| [0000](0000-adr-template.md) | ADR Template | Template | 2026-12-19 | Phase 0 |
