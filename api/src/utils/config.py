@@ -103,17 +103,22 @@ def setup_environment() -> None:
     load_dotenv(env_path)
 
     # Load persistent system configuration if saved by Setup Wizard
-    data_dirs = [
-        Path(os.getenv("LOCAL_STORAGE_DIR", "/app/data")),
-        Path(__file__).parent.parent.parent / "data",
-    ]
+    data_dirs: list[Path] = []
+    if bio_dir := os.getenv("BIOMETRIC_DATA_DIR"):
+        data_dirs.append(Path(bio_dir))
+    data_dirs.extend(
+        [
+            Path(os.getenv("LOCAL_STORAGE_DIR", "/app/data")),
+            Path(__file__).parent.parent.parent / "data",
+        ]
+    )
     for d in data_dirs:
         cfg_file = d / "system_config.json"
         if cfg_file.exists():
             try:
                 import json
 
-                with open(cfg_file) as f:
+                with open(cfg_file, encoding="utf-8") as f:
                     saved_cfg = json.load(f)
                 for k, v in saved_cfg.items():
                     if v is not None:
@@ -122,6 +127,20 @@ def setup_environment() -> None:
                 break
             except Exception as e:
                 log.warning(f"Could not load persistent system config from {cfg_file}: {e}")
+
+    # Load encrypted LLM API key from LocalSecureVault if present
+    try:
+        from src.utils.vault import get_vault
+
+        stored_llm = get_vault().retrieve_tokens("llm_api_key", "system")
+        if isinstance(stored_llm, dict) and stored_llm.get("api_key"):
+            key_val = str(stored_llm["api_key"])
+            os.environ.setdefault("OLLAMA_API_KEY", key_val)
+            os.environ.setdefault("OPENAI_API_KEY", key_val)
+            os.environ.setdefault("GOOGLE_API_KEY", key_val)
+            log.info("🔐 Loaded encrypted LLM API key from LocalSecureVault")
+    except Exception as e:
+        log.debug(f"Skipping vault LLM API key load: {e}")
 
     # Handle GOOGLE_APPLICATION_CREDENTIALS container vs host path mismatch
     gac = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")

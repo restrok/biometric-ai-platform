@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import logging.handlers
 import os
 import threading
 import time
@@ -8,10 +9,16 @@ from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from typing import Any, Literal, cast
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from src.security.middleware import (
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+    get_allowed_cors_origins,
+)
 from src.utils.config import setup_environment
 
 # Load environment and handle API keys (must be before logging setup to get LOG_LEVEL)
@@ -43,12 +50,19 @@ stream_handler.setFormatter(
     logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%H:%M:%S")
 )
 
-# Unified File Handler (Machine-readable JSON)
-file_handler = logging.FileHandler("api.log")
-file_handler.setFormatter(JsonFormatter(datefmt="%Y-%m-%dT%H:%M:%S%z"))
+# Root configuration (rotating file handler with read-only filesystem fallback)
+_handlers: list[logging.Handler] = [stream_handler]
+try:
+    file_handler = logging.handlers.RotatingFileHandler(
+        "api.log", maxBytes=5_000_000, backupCount=3
+    )
+    file_handler.setFormatter(JsonFormatter(datefmt="%Y-%m-%dT%H:%M:%S%z"))
+    _handlers.append(file_handler)
+except OSError as _log_err:
+    stream_handler.setLevel(log_level)
+    logging.getLogger("api").warning(f"File logging disabled (read-only filesystem?): {_log_err}")
 
-# Root configuration
-logging.basicConfig(level=log_level, force=True, handlers=[stream_handler, file_handler])
+logging.basicConfig(level=log_level, force=True, handlers=_handlers)
 
 log = logging.getLogger("api")
 log.info(f"🚀 Logging initialized | Level: {log_level_name} | TZ: {os.getenv('TZ', 'UTC')}")
@@ -163,6 +177,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Biometric AI API", lifespan=lifespan)
+
+# Register middleware: outermost CORS -> security headers -> rate limiter
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
+_allowed_origins = get_allowed_cors_origins()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_credentials="*" not in _allowed_origins,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-User-ID"],
+)
+
 app.include_router(tools.router)
 app.include_router(web_ui.router)
 try:
@@ -187,9 +214,9 @@ class OpenAIChatMessage(BaseModel):
 
 class OpenAICompletionRequest(BaseModel):
     model: str = os.getenv("CORE_MODEL_NAME", "gemma-4-31b-it")
-    messages: list[OpenAIChatMessage]
+    messages: list[OpenAIChatMessage] = Field(..., max_length=100)
     stream: bool = False
-    temperature: float = 0.2
+    temperature: float = Field(default=0.2, ge=0.0, le=2.0)
 
 
 class OpenAICompletionResponseChoice(BaseModel):
@@ -219,12 +246,17 @@ async def update_zones(zones: ZoneUpdate) -> dict[str, Any]:
     try:
         result = update_user_zones.invoke(zones.model_dump())
         return {"status": "success", "message": result}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/sync", tags=["ETL"])
-async def trigger_sync(user_id: str = "default_user", days_back: int = 3) -> dict[str, Any]:
+async def trigger_sync(
+    user_id: str = "default_user",
+    days_back: int = Query(default=3, ge=1, le=90),
+) -> dict[str, Any]:
     """
     Manually triggers a biometric sync for a specific user.
     """
@@ -232,12 +264,14 @@ async def trigger_sync(user_id: str = "default_user", days_back: int = 3) -> dic
         new_ids = run_etl(user_id=user_id, days_back=days_back)
         count = len(new_ids) if new_ids is not None else 0
         return {"status": "success", "synced_activities": count, "activity_ids": new_ids}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 class DirectChatPayload(BaseModel):
-    message: str
+    message: str = Field(..., max_length=8000)
     user_id: str | None = None
 
 
@@ -296,6 +330,8 @@ async def direct_chat(
             ai_reply = "El entrenador analizó la consulta pero no generó respuesta de texto. Por favor intenta de nuevo."
 
         return {"response": ai_reply, "message": ai_reply, "user_id": user_id}
+    except HTTPException:
+        raise
     except Exception as e:
         log.error(f"❌ Error processing direct chat: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
@@ -414,6 +450,8 @@ async def openai_chat_completion(
                 )
             ],
         )
+    except HTTPException:
+        raise
     except Exception as e:
         log.error(f"❌ LangGraph invocation failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -422,4 +460,7 @@ async def openai_chat_completion(
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    _api_host = os.getenv("API_HOST", "127.0.0.1")
+    _api_port = int(os.getenv("API_PORT", "8000"))
+    _api_reload = os.getenv("API_RELOAD", "false").lower() in ("true", "1", "yes")
+    uvicorn.run("main:app", host=_api_host, port=_api_port, reload=_api_reload)

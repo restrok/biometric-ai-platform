@@ -11,3 +11,4 @@ Before implementing a structural change (for example: Single-Athlete pivot, cach
 | ID | Title | Status | Date | Loop |
 | :--- | :--- | :--- | :--- | :--- |
 | [0000](0000-adr-template.md) | ADR Template | Template | 2026-12-19 | Phase 0 |
+| [0001](0001-repository-and-runtime-security-hardening.md) | Repository and Runtime Security Hardening Baseline | Accepted | 2026-12-19 | Loop #1 |

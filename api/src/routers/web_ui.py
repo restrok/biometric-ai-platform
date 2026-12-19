@@ -2,6 +2,7 @@ import time
 
 """Web UI router providing zero-configuration Setup wizard and dark-mode Dashboard."""
 
+import contextlib
 import json
 import logging
 import math
@@ -394,9 +395,10 @@ async def save_system_setup(payload: SystemConfigPayload) -> dict[str, Any]:
         os.environ["OLLAMA_API_KEY"] = payload.llm_api_key
         os.environ["OPENAI_API_KEY"] = payload.llm_api_key
         os.environ["GOOGLE_API_KEY"] = payload.llm_api_key
-        persistent_cfg["OLLAMA_API_KEY"] = payload.llm_api_key
-        persistent_cfg["OPENAI_API_KEY"] = payload.llm_api_key
-        persistent_cfg["GOOGLE_API_KEY"] = payload.llm_api_key
+        try:
+            get_vault().store_tokens("llm_api_key", "system", {"api_key": payload.llm_api_key})
+        except Exception as e:
+            log.warning(f"Could not persist encrypted LLM API key to vault: {e}")
 
     if payload.embedding_base_url:
         os.environ["EMBEDDING_BASE_URL"] = payload.embedding_base_url
@@ -406,15 +408,19 @@ async def save_system_setup(payload: SystemConfigPayload) -> dict[str, Any]:
         os.environ["EMBEDDING_MODEL"] = payload.embedding_model
         persistent_cfg["EMBEDDING_MODEL"] = payload.embedding_model
 
-    # Persist to system_config.json in data directory
-    storage_dir = Path(os.getenv("LOCAL_STORAGE_DIR", "/app/data"))
+    # Persist non-secret config to system_config.json with restrictive permissions
+    raw_storage_dir = os.getenv("BIOMETRIC_DATA_DIR") or os.getenv("LOCAL_STORAGE_DIR")
+    storage_dir = (
+        Path(raw_storage_dir) if raw_storage_dir else Path(__file__).resolve().parents[2] / "data"
+    )
+    cfg_path = storage_dir / "system_config.json"
     try:
         storage_dir.mkdir(parents=True, exist_ok=True)
-        with open(storage_dir / "system_config.json", "w") as f:
+        with open(cfg_path, "w", encoding="utf-8") as f:
             json.dump(persistent_cfg, f, indent=2)
-        log.info(
-            f"💾 Persistent system configuration written to {storage_dir / 'system_config.json'}"
-        )
+        with contextlib.suppress(OSError):
+            os.chmod(cfg_path, 0o600)
+        log.info(f"💾 Persistent system configuration written to {cfg_path}")
     except Exception as e:
         log.warning(f"Could not write system_config.json: {e}")
 
@@ -462,11 +468,8 @@ async def get_athlete_status(user_id: str) -> dict[str, Any]:
         "garmin_connected": vault.has_tokens("garmin", user_id),
         "fitbit_connected": vault.has_tokens("fitbit", user_id),
         "google_health_connected": vault.has_tokens("google_health", user_id),
-        "google_client_id": os.getenv(
-            "GOOGLE_HEALTH_CLIENT_ID",
-            "188311881874-03v3k6i5svn4n1804alg6nv75pq1otc7.apps.googleusercontent.com",
-        ),
-        "fitbit_client_id": os.getenv("FITBIT_CLIENT_ID", "23BXYZ"),
+        "google_client_id": os.getenv("GOOGLE_HEALTH_CLIENT_ID", ""),
+        "fitbit_client_id": os.getenv("FITBIT_CLIENT_ID", ""),
     }
 
 
@@ -538,10 +541,7 @@ async def google_auth_login(
     """Initiates Google Health OAuth 2.0 PKCE authorization flow."""
     from fitbit_training_toolkit_sdk.auth.google_auth import GoogleHealthOAuthClient
 
-    effective_client_id = client_id or os.getenv(
-        "GOOGLE_HEALTH_CLIENT_ID",
-        "188311881874-03v3k6i5svn4n1804alg6nv75pq1otc7.apps.googleusercontent.com",
-    )
+    effective_client_id = client_id or os.getenv("GOOGLE_HEALTH_CLIENT_ID", "")
     base_url = str(request.base_url).rstrip("/")
     forwarded_proto = request.headers.get("x-forwarded-proto")
     if forwarded_proto and base_url.startswith("http://") and forwarded_proto == "https":
@@ -694,7 +694,7 @@ async def fitbit_auth_login(
     """Initiates Fitbit Web API OAuth 2.0 PKCE authorization flow."""
     from fitbit_training_toolkit_sdk.auth.pkce import generate_pkce_pair, get_authorization_url
 
-    effective_client_id = client_id or os.getenv("FITBIT_CLIENT_ID", "23BXYZ")
+    effective_client_id = client_id or os.getenv("FITBIT_CLIENT_ID", "")
     base_url = str(request.base_url).rstrip("/")
     forwarded_proto = request.headers.get("x-forwarded-proto")
     if forwarded_proto and base_url.startswith("http://") and forwarded_proto == "https":

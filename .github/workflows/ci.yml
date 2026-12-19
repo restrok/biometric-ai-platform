@@ -54,8 +54,11 @@ jobs:
       - name: Set up Python
         run: uv python install 3.11
 
+      - name: Verify uv.lock consistency
+        run: uv lock --check
+
       - name: Install dependencies
-        run: uv sync --all-groups
+        run: uv sync --frozen --all-groups
 
       - name: Lint with Ruff
         run: uv run ruff check .
@@ -98,8 +101,11 @@ jobs:
       - name: Set up Python
         run: uv python install 3.11
 
+      - name: Verify uv.lock consistency
+        run: uv lock --check
+
       - name: Install dependencies
-        run: uv sync --all-groups
+        run: uv sync --frozen --all-groups
 
       - name: Run parallel pytest test suite with coverage
         run: uv run pytest
@@ -125,7 +131,7 @@ jobs:
           tags: biometric-api:ci-test
 
       - name: Scan container image with Trivy
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@0.30.0
         with:
           image-ref: biometric-api:ci-test
           format: table

@@ -30,3 +30,27 @@ Every completed loop is recorded below using the mandatory format:
   - After: Dedicated branch `feat/ai-improvement-loop` created; 5 governance/resilience files in place; pre-commit hooks verified on all Phase 0 files.
 - **Score (@Evaluator):** Impact: 8/10 | Simplicity: 10/10 | Security/Hardening: 7/10 | Fun/UX: 6/10
 - **Verdict:** `KEEP`
+
+---
+
+## Loop #1 – Repository & System Hardening Baseline
+
+- **Hypothesis:** Eliminating hardcoded OAuth client IDs, plaintext LLM API key persistence, unsanitized vault paths, non-constant-time key checks, missing HTTP security headers/CORS/rate limiting, and floating CI/container configs establishes a safe, reproducible baseline with zero new dependencies.
+- **Diff Summary:**
+  - Added [api/src/security/middleware.py](../../api/src/security/middleware.py) (stdlib-only `get_allowed_cors_origins`, `SecurityHeadersMiddleware` with conditional HSTS, thread-safe sliding-window `RateLimitMiddleware` exempting `/health`).
+  - Hardened [api/main.py](../../api/main.py) (rotating log handler with read-only fallback, CORS + headers + rate-limit middleware ordering, Pydantic bounds on `/chat`, `/sync`, `/v1/chat/completions`, `except HTTPException: raise`, loopback default `API_HOST=127.0.0.1` and `API_RELOAD=false`).
+  - Hardened [api/src/security/auth.py](../../api/src/security/auth.py) (`hmac.compare_digest` for master API key, `X-User-ID` regex validation supporting email-style IDs).
+  - Hardened [api/src/utils/vault.py](../../api/src/utils/vault.py) (`_sanitize_identifier` + `_safe_token_path` containment check rejecting traversal/separators across all vault methods, `0o700` on `vault_dir`).
+  - Removed hardcoded Google (`188311881874-...`) and Fitbit (`23BXYZ`) default OAuth client IDs from [api/src/routers/web_ui.py](../../api/src/routers/web_ui.py) and [api/templates/setup.html](../../api/templates/setup.html) (value removed; placeholder remains).
+  - Stopped writing LLM API keys in plaintext to `system_config.json`; persisted encrypted in `LocalSecureVault` (`provider="llm_api_key"`, `user_id="system"`), set `0o600` on `system_config.json`, and loaded encrypted key in [api/src/utils/config.py](../../api/src/utils/config.py).
+  - Hardened [api/Dockerfile](../../api/Dockerfile) (removed `/root/.garminconnect`, `/health` healthcheck, OCI labels), [api/.dockerignore](../../api/.dockerignore), and [docker-compose.example.yml](../../docker-compose.example.yml) (`127.0.0.1:8000:8000`, `:ro` env mount, `no-new-privileges`, `cap_drop: [ALL]`, `read_only: true`, `tmpfs`).
+  - Hardened [.gitignore](../../.gitignore), removed stray `test-message`, added [api/.env.example](../../api/.env.example), updated [.pre-commit-config.yaml](../../.pre-commit-config.yaml) (`detect-private-key`, `uv-lock-check`), [Makefile](../../Makefile) (`uv lock --check` in `security`), [.github/workflows/ci.yml](../../.github/workflows/ci.yml) (`--frozen`, `uv lock --check`, pinned `aquasecurity/trivy-action@0.30.0`), and [.github/workflows/release.yml](../../.github/workflows/release.yml) (least-privilege per-job permissions, `--frozen`, `uv lock --check`).
+  - Added [api/tests/test_security_hardening.py](../../api/tests/test_security_hardening.py) (15 new security test cases).
+- **ADRs / Docs Updated:**
+  - Created [docs/adr/0001-repository-and-runtime-security-hardening.md](../adr/0001-repository-and-runtime-security-hardening.md) and indexed in [docs/adr/README.md](../adr/README.md).
+  - Updated [README.md](../../README.md) and [docs/README.md](../README.md).
+- **Evidence / Metrics (Before vs. After):**
+  - Before: 175 passed, 3 skipped; hardcoded OAuth IDs in 4 code/template locations; plaintext LLM API keys written to `system_config.json`; 0 HTTP security headers, no CORS allow-list, no rate limiter; floating `trivy-action@master`; `S104` in `main.py`; stray `test-message`.
+  - After: **190 passed, 3 skipped (49.71% total coverage, threshold 47%)**; `uv lock --check` (215 packages), `ruff check`, `ruff format --check`, `mypy` (114 files), `ruff check --select S --extend-ignore S608,S104`, and `pre-commit run --all-files` (including `gitleaks`, `detect-private-key`, `uv-lock-check`) all **PASSED (exit 0)**; 0 hardcoded OAuth default values; 0 new dependencies; `pip-audit` returned HTTP 403 from PyPI in the offline sandbox environment (must be re-run in CI or networked shell).
+- **Score (@Evaluator):** Impact: 9/10 | Simplicity: 9/10 | Security/Hardening: 9/10 | Fun/UX: 6/10
+- **Verdict:** `KEEP`

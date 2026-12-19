@@ -1,8 +1,8 @@
-# 🏃 Biometric AI Platform: Multi-Agent Sports Physiology Engine
+# 🏃 Biometric AI Platform: Local-First & MCP-Ready Sports Physiology Engine
 
-An enterprise-grade, multi-agent sports physiology platform built with **LangGraph**, **FastAPI**, and a **Hybrid GCP Lakehouse (Firestore + BigQuery + BigQuery Vector Search)**.
+A personal sports physiology and coaching platform built with **FastAPI**, **LangGraph**, and an **MCP Server (`/mcp/sse`)**, defaulting to **local-first storage (SQLite + DuckDB + encrypted `LocalSecureVault`)** with optional GCP Lakehouse backing (**Firestore + BigQuery + BigQuery Vector Search**).
 
-The platform continuously analyzes endurance athlete telemetry (heart rate, power, Ground Contact Time, vertical oscillation, HRV, sleep) to provide personalized, science-grounded coaching, prevent overtraining, and automatically synchronize structured workouts to Garmin devices.
+The platform analyzes endurance athlete telemetry (heart rate, power, Ground Contact Time, vertical oscillation, HRV, sleep) to provide personalized, science-grounded coaching, prevent overtraining, and synchronize structured workouts to wearable devices.
 
 ---
 
@@ -53,6 +53,16 @@ We don't just look at average heart rate. The platform analyzes **Ground Contact
 
 ---
 
+## 🔐 Security & Hardening Baseline
+
+The platform ships with defensive defaults documented in [ADR-0001](docs/adr/0001-repository-and-runtime-security-hardening.md):
+- **Encrypted local credential vault (`LocalSecureVault`):** Stores wearable OAuth tokens and LLM API keys encrypted with Fernet (`0o600` files, `0o700` vault directory) with strict identifier sanitization against path traversal.
+- **HTTP & Auth Hardening:** Explicit CORS allow-list (`CORS_ALLOWED_ORIGINS`), defensive security headers + conditional HSTS, sliding-window rate limiting (`RATE_LIMIT_RPM`, `RATE_LIMIT_LLM_RPM`), constant-time `hmac.compare_digest` master key validation, and bounded Pydantic inputs.
+- **Container & Supply-Chain Hygiene:** Non-root multi-stage `Dockerfile` (`appuser`), read-only rootfs and `cap_drop: [ALL]` in `docker-compose.example.yml`, frozen `uv.lock` verification, pinned Trivy scans, and `gitleaks` + `detect-private-key` pre-commit hooks.
+- **Environment template:** Copy [`api/.env.example`](api/.env.example) to `api/.env` and supply your own credentials (no hardcoded OAuth IDs or secrets).
+
+---
+
 ## 🛠️ Development, Standards & CI/CD
 
 This repository enforces strict DevSecOps, typing, and quality standards managed through `uv`, `pre-commit`, and a unified `Makefile`.
@@ -78,7 +88,7 @@ Use `make <command>` at the repository root:
 | `make format` | Automatically format code and apply safe auto-fixes (`ruff format`, `ruff check --fix`) |
 | `make lint` | Run linter (`ruff check`) and static progressive type checking (`mypy`) |
 | `make test` | Execute parallel test suite (`pytest-xdist`) with full code coverage reporting |
-| `make security` | Audit dependencies (`pip-audit`), secret scanning (`gitleaks`), and SAST (`ruff check --select S`) |
+| `make security` | Verify `uv.lock`, audit dependencies (`pip-audit`), secret scanning (`gitleaks`), and SAST (`ruff check --select S`) |
 | `make check` | Run `lint`, `security`, and `test` sequentially (or `make -j check` in parallel) |
 | `make docker-build` | Build container image using multi-stage non-root `Dockerfile` |
 | `make docker-up` | Start background services with `docker compose` |
@@ -112,8 +122,10 @@ All human and AI contributions must adhere to the engineering guidelines defined
 For full system architecture diagrams, database schemas, and developer specifications, check our [Documentation Index](docs/README.md):
 
 - [📐 System Architecture & Multi-Agent Overview](docs/architecture/system-overview.md) — Detailed LangGraph topology, Mermaid diagrams, and agent mandates.
-- [🗄️ Database Architecture](docs/architecture/database-design.md) — Firestore OLTP, BigQuery OLAP, and ACWR view specs.
+- [🏛️ Architecture Decision Records (ADRs)](docs/adr/README.md) — Index of accepted architectural and security decisions (starting with ADR-0001).
+- [🔄 AI Improvement Loop Log (Bitácora)](docs/ai-loop/BITACORA.md) — Incremental loop history, metrics, and evaluator scores ([State](docs/ai-loop/STATE.md)).
+- [🗄️ Database Architecture](docs/architecture/database-design.md) — Storage engine design (local SQLite/DuckDB and optional GCP Lakehouse).
 - [🛡️ SRE & Observability Standards](docs/architecture/sre-and-observability.md) — Dry-run cost ceilings, OpenTelemetry, and FinOps logging.
 - [🚀 Getting Started Guide](docs/guides/getting-started.md) — Local installation & environment configuration.
 - [🛠️ Developer Guide](docs/guides/developer-guide.md) — Testing, linting, and development workflows.
-- [🔌 External Agent API Guide](docs/guides/external-agent-api-guide.md) — REST endpoints and multi-tenant headers.
+- [🔌 External Agent API Guide](docs/guides/external-agent-api-guide.md) — REST endpoints and MCP server integration (`/mcp/sse`).

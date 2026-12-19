@@ -24,6 +24,10 @@ RUN uv sync --frozen --no-dev
 # --- Runtime Stage ---
 FROM python:3.11-slim-bookworm
 
+LABEL org.opencontainers.image.title="biometric-ai-platform" \
+      org.opencontainers.image.description="Local-first biometric coaching API and MCP server" \
+      org.opencontainers.image.source="https://github.com/restrok/biometric-ai-platform"
+
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
@@ -41,9 +45,9 @@ COPY --from=builder --chown=appuser:appgroup /app/.venv /app/.venv
 # Ensure PATH includes the virtual environment
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Create directory for Garmin tokens and ensure write permissions for non-root user
-RUN mkdir -p /home/appuser/.garminconnect /root/.garminconnect && \
-    chown -R appuser:appgroup /home/appuser /app
+# Create writable runtime directories for the non-root user
+RUN mkdir -p /home/appuser/.garminconnect /app/data && \
+    chown -R appuser:appgroup /home/appuser /app/data
 
 # Expose FastAPI port
 EXPOSE 8000
@@ -52,7 +56,7 @@ USER appuser
 
 # Healthcheck to verify service availability
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/docs')" || exit 1
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" || exit 1
 
 # Start the API
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

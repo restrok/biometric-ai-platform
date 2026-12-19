@@ -1,15 +1,15 @@
 # AI Improvement Loop State
 
-- **CURRENT_LOOP:** 0
-- **PHASE:** DONE
-- **ACTIVE_TASK:** Phase 0 – Agent Infrastructure & Resilience Setup
-- **NEXT_ATOMIC_STEP:** Begin Loop 1 (`@Architect`) – draft ADR-0001 for repository and runtime security hardening
+- **CURRENT_LOOP:** 2
+- **PHASE:** PLANNING
+- **ACTIVE_TASK:** Loop 2 – Performance audit and simplification to Single-Athlete mode
+- **NEXT_ATOMIC_STEP:** Profile pipeline latency bottlenecks and map multi-user onboarding touchpoints for ADR-0002
 - **BRANCH:** `feat/ai-improvement-loop`
-- **BLOCKERS:** None
+- **BLOCKERS:** None (note: `pip-audit` blocked by offline sandbox 403 to `pypi.org`; verify in CI)
 
 ## Backlog
 
-1. [ ] **Loop 1:** Repository & System Hardening baseline (audit secrets, pin dependencies, non-root containers, security middleware, pre-commit/CI gates, standardize `README.md` and `docs/adr/`).
+1. [x] **Loop 1:** Repository & System Hardening baseline (audit secrets, pin dependencies, non-root containers, security middleware, pre-commit/CI gates, standardize `README.md` and `docs/adr/`).
 2. [ ] **Loop 2:** Performance audit and simplification to Single-Athlete mode (remove broken multi-user/device onboarding complexity + ADR).
 3. [ ] **Loop 3:** Real optimization of the analysis pipeline (measure before/after latency in `BITACORA.md` + ADR if caching/async architecture changes).
 4. [ ] **Loop 4:** Backend Gamification engine design and implementation (XP schema, streaks, badges/achievements, and quests tied to real metrics + ADR).

@@ -15,5 +15,10 @@ Welcome to the documentation for the **Biometric AI Platform**!
 - [External Agent API Guide](guides/external-agent-api-guide.md) — REST API endpoints and multi-tenant header specs.
 - [Engineering Standards](guides/engineering-standards.md) — Platform coding principles and agent guardrails.
 
+### 🏛️ Architecture Decision Records & Improvement Loop
+- [ADR Index](adr/README.md) — Architecture Decision Records (`docs/adr/NNNN-title.md`), including [ADR-0001: Repository & Runtime Security Hardening Baseline](adr/0001-repository-and-runtime-security-hardening.md).
+- [AI Improvement Loop State](ai-loop/STATE.md) — Current loop phase, active task, and backlog.
+- [AI Improvement Log (Bitácora)](ai-loop/BITACORA.md) — Measurable history and evaluator scores for every loop.
+
 ### 📜 Archive & Historical Plans
 - [Historical Plans & Roadmaps](archive/plans/) — Archive of feature designs, milestone plans, and roadmaps.
