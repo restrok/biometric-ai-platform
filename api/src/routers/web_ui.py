@@ -1004,20 +1004,76 @@ async def dashboard_data(user_id: str | None = None, force: bool = False) -> dic
     return sanitized
 
 
+import threading
+
+_sync_lock = threading.Lock()
+_sync_status: dict[str, dict[str, Any]] = {}
+
+
+@router.get("/athletes/{user_id}/sync/status")
+async def get_athlete_sync_status(user_id: str) -> dict[str, Any]:
+    """Returns the latest background sync state for the athlete."""
+    with _sync_lock:
+        state = _sync_status.get(user_id)
+        if state is None:
+            return {
+                "user_id": user_id,
+                "status": "idle",
+                "started_at": None,
+                "finished_at": None,
+                "synced_activities": None,
+                "error": None,
+            }
+        return dict(state)
+
+
 @router.post("/athletes/{user_id}/sync")
 async def trigger_athlete_sync(user_id: str, days_back: int = 7) -> dict[str, Any]:
     """Triggers an incremental background biometric sync for the athlete."""
-    import threading
-
     from src.tools.etl_job import run_etl
 
+    with _sync_lock:
+        current = _sync_status.get(user_id)
+        if current and current.get("status") == "running":
+            return {
+                "status": "already_running",
+                "user_id": user_id,
+                "days_back": days_back,
+                "message": f"Sincronización ya en curso para {user_id}.",
+            }
+        _sync_status[user_id] = {
+            "user_id": user_id,
+            "status": "running",
+            "started_at": datetime.now().isoformat(),
+            "finished_at": None,
+            "synced_activities": None,
+            "error": None,
+        }
+
     def _sync() -> None:
+        synced_count: int | None = None
+        err_msg: str | None = None
+        final_status = "completed"
         try:
-            _dashboard_cache.pop(user_id, None)
             log.info(f"🔄 Direct UI sync started for athlete {user_id} (days_back={days_back})...")
-            run_etl(user_id=user_id, days_back=days_back)
+            synced_ids = run_etl(user_id=user_id, days_back=days_back)
+            synced_count = len(synced_ids) if synced_ids is not None else 0
         except Exception as e:
             log.error(f"Manual sync failed for {user_id}: {e}")
+            final_status = "error"
+            err_msg = str(e)
+        finally:
+            invalidate_dashboard_cache(user_id)
+            with _sync_lock:
+                prev = _sync_status.get(user_id, {})
+                _sync_status[user_id] = {
+                    "user_id": user_id,
+                    "status": final_status,
+                    "started_at": prev.get("started_at"),
+                    "finished_at": datetime.now().isoformat(),
+                    "synced_activities": synced_count,
+                    "error": err_msg,
+                }
 
     threading.Thread(target=_sync, daemon=True).start()
     return {

@@ -430,12 +430,50 @@
   }
 
   async function triggerSync() {
+    const syncBtn = $("btn-sync");
+    if (syncBtn) syncBtn.disabled = true;
     toast("Sync started...");
     try {
-      await fetch(`/athletes/${encodeURIComponent(athleteId)}/sync?days_back=7`, { method: "POST" });
-      setTimeout(() => loadAll(true), 2500);
+      const startResp = await fetch(`/athletes/${encodeURIComponent(athleteId)}/sync?days_back=7`, {
+        method: "POST",
+      });
+      const startData = startResp.ok ? await startResp.json().catch(() => ({})) : {};
+      if (startData.status === "already_running") {
+        toast("Sync already in progress...");
+      }
+
+      let finished = false;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        const stResp = await fetch(`/athletes/${encodeURIComponent(athleteId)}/sync/status`);
+        if (!stResp.ok) continue;
+        const st = await stResp.json();
+        if (st.status === "completed") {
+          finished = true;
+          await loadAll(true);
+          toast("Sync complete");
+          break;
+        }
+        if (st.status === "error") {
+          finished = true;
+          await loadAll(true);
+          toast("Sync failed — check logs");
+          break;
+        }
+        if (st.status === "idle") {
+          finished = true;
+          await loadAll(true);
+          break;
+        }
+      }
+      if (!finished) {
+        await loadAll(true);
+        toast("Sync still running in background", 3500);
+      }
     } catch (_err) {
       toast("Sync failed");
+    } finally {
+      if (syncBtn) syncBtn.disabled = false;
     }
   }
 

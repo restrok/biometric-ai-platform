@@ -76,4 +76,4 @@ def test_pwa_js_has_markdown_renderer_and_single_fetch() -> None:
 
         sw = tc.get("/sw.js")
         assert sw.status_code == 200
-        assert "biorpg-shell-v3" in sw.text
+        assert "biorpg-shell-v4" in sw.text
