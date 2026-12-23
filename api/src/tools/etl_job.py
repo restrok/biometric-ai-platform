@@ -57,12 +57,60 @@ def _safe_bq_table_id(project_id: str | None, dataset_id: str | None, table_name
     return f"{project_id}.{dataset_id}.{tbl}"
 
 
+_MIN_VALID_EPOCH_SECONDS = 946_684_800  # 2000-01-01T00:00:00Z
+_MAX_FUTURE_OFFSET_SECONDS = 86_400 * 365 * 2  # +2 years sanity cap
+
+
 def _to_duckdb_param(val: Any) -> Any:
     if isinstance(val, pd.Timestamp):
         return val.to_pydatetime()
     if hasattr(val, "item"):
         return val.item()
     return val
+
+
+def _parse_last_sync_value(value: Any) -> pd.Timestamp | None:
+    """Parses a BigQuery MAX(date) result into a Timestamp (treating numeric epochs as seconds)."""
+    if value is None or pd.isna(value):
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return pd.to_datetime(value, unit="s")
+    return pd.to_datetime(value)
+
+
+def _series_to_epoch_seconds(
+    series: pd.Series,
+    *,
+    col_name: str,
+    table_name: str,
+) -> pd.Series:
+    """Converts datetime/string/numeric series to Unix epoch seconds independent of pandas unit.
+
+    Pandas 3.x defaults to datetime64[us] instead of datetime64[ns], so dividing raw int64
+    by 10**9 silently shifts dates into 1970. Using Timedelta floor division works for s/ms/us/ns.
+    """
+    if pd.api.types.is_bool_dtype(series):
+        raise ValueError(
+            f"Boolean column cannot be converted to epoch seconds: {table_name}.{col_name}"
+        )
+
+    if pd.api.types.is_numeric_dtype(series):
+        epoch = pd.to_numeric(series, errors="coerce").round().astype("Int64")
+    else:
+        dt = pd.to_datetime(series, errors="coerce", utc=True)
+        delta_s = (dt - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta("1s")
+        epoch = pd.Series(delta_s, index=series.index, dtype="Int64")
+
+    max_valid_epoch = int(datetime.now(UTC).timestamp()) + _MAX_FUTURE_OFFSET_SECONDS
+    valid_vals = epoch.dropna()
+    bad_vals = valid_vals[(valid_vals < _MIN_VALID_EPOCH_SECONDS) | (valid_vals > max_valid_epoch)]
+    if not bad_vals.empty:
+        sample = [int(v) for v in bad_vals.head(5).tolist()]
+        raise ValueError(
+            f"Refusing to write out-of-range Unix epoch seconds {sample} for "
+            f"{table_name}.{col_name}. Check datetime resolution/unit conversion."
+        )
+    return epoch
 
 
 def get_last_sync_date(table_name: str, user_id: str | None = None) -> pd.Timestamp | None:
@@ -132,8 +180,8 @@ def get_last_sync_date(table_name: str, user_id: str | None = None) -> pd.Timest
         job_config = bigquery.QueryJobConfig(query_parameters=query_params)
         results = client.query(query, job_config=job_config).result()
         row = next(results)
-        if row.last_date:
-            return pd.to_datetime(row.last_date)
+        if row.last_date is not None:
+            return _parse_last_sync_value(row.last_date)
     except Exception:
         log.info(f"Table {safe_table} not found or empty (user: {user_id}). Starting from scratch.")
     return None
@@ -370,10 +418,9 @@ def upsert_to_bq(
                 bqt = target_schema[col]
                 if bqt in ("INTEGER", "INT64"):
                     if col == "date" or col.endswith("_at"):
-                        # Ensure we convert datetime to SECONDS, not nanoseconds
-                        df[col] = pd.to_datetime(df[col], errors="coerce").astype("int64") // 10**9
-                        # Replace negative/very small values with 0
-                        df.loc[df[col] < 0, col] = 0
+                        df[col] = _series_to_epoch_seconds(
+                            df[col], col_name=col, table_name=table_name
+                        )
                     else:
                         df[col] = pd.to_numeric(df[col], errors="coerce").astype("Int64")
                 elif bqt in ("FLOAT", "FLOAT64"):
