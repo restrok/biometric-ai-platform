@@ -97,6 +97,25 @@ from src.utils.garmin_auth import get_all_garmin_user_ids, refresh_garmin_tokens
 from src.utils.telemetry import get_langfuse_callback, init_otel
 
 
+def _run_scheduled_sync_cycle(user_ids: list[str]) -> None:
+    """Runs incremental ETL sync, invalidates dashboard cache, then runs proactive analysis."""
+    for user_id in user_ids:
+        log.info(f"🔄 Running scheduled ETL sync for user: {user_id}")
+        new_activity_ids: list[str] | None = None
+        try:
+            new_activity_ids = run_etl(user_id=user_id)
+        except Exception as e:
+            log.error(f"❌ Failed ETL sync for user {user_id}: {e}")
+        finally:
+            web_ui.invalidate_dashboard_cache(user_id)
+
+        log.info(f"🧠 Running proactive analysis for user: {user_id}")
+        try:
+            run_proactive_analysis(user_id, new_activity_ids=new_activity_ids or None)
+        except Exception as e:
+            log.error(f"❌ Failed proactive analysis for user {user_id}: {e}")
+
+
 # --- Background Scheduler ---
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -164,12 +183,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     user_ids = [get_active_athlete_id()]
                 else:
                     user_ids = get_all_garmin_user_ids()
-                for user_id in user_ids:
-                    log.info(f"🧠 Running proactive analysis for user: {user_id}")
-                    try:
-                        run_proactive_analysis(user_id)
-                    except Exception as e:
-                        log.error(f"❌ Failed sync for user {user_id}: {e}")
+                _run_scheduled_sync_cycle(user_ids)
 
                 log.info("✅ Proactive auto-sync cycle completed.")
 

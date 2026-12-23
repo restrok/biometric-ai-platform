@@ -480,6 +480,95 @@ def upsert_to_bq(
         client.delete_table(staging_table_id, not_found_ok=True)
 
 
+def _filter_new_telemetry_rows(
+    df_telemetry: pd.DataFrame,
+    user_id: str | None = None,
+) -> pd.DataFrame:
+    """Drops rows whose activity_id already exists in latest_activity_telemetry.
+
+    Prevents duplicate rows when manual syncs run with days_back=7 and use WRITE_APPEND.
+    """
+    if df_telemetry.empty or "activity_id" not in df_telemetry.columns:
+        return df_telemetry
+
+    candidate_ids = sorted({str(aid) for aid in df_telemetry["activity_id"].dropna().tolist()})
+    if not candidate_ids:
+        return df_telemetry
+
+    existing_ids: set[str] = set()
+    if os.getenv("STORAGE_MODE") == "local":
+        try:
+            import duckdb
+
+            from src.storage.factory import get_storage_engine
+
+            engine = get_storage_engine(mode="local")
+            duckdb_path = getattr(
+                engine, "duckdb_path", os.getenv("LOCAL_DUCKDB_PATH", "/app/data/biometric.duckdb")
+            )
+            conn = duckdb.connect(duckdb_path)
+            try:
+                row_cnt = conn.execute(
+                    "SELECT count(*) FROM information_schema.tables WHERE table_name = ?",
+                    ["latest_activity_telemetry"],
+                ).fetchone()
+                if row_cnt and row_cnt[0] > 0:
+                    cols = [
+                        c[0].lower()
+                        for c in conn.execute("DESCRIBE latest_activity_telemetry").fetchall()
+                    ]
+                    placeholders = ", ".join(["?"] * len(candidate_ids))
+                    params: list[Any] = list(candidate_ids)
+                    sql = (
+                        "SELECT DISTINCT CAST(activity_id AS VARCHAR) "
+                        f"FROM latest_activity_telemetry WHERE CAST(activity_id AS VARCHAR) IN ({placeholders})"
+                    )
+                    if user_id and "user_id" in cols:
+                        sql += " AND user_id = ?"
+                        params.append(user_id)
+                    existing_ids = {str(r[0]) for r in conn.execute(sql, params).fetchall()}
+            finally:
+                conn.close()
+        except Exception as e:
+            log.debug(f"Could not check existing local telemetry IDs: {e}")
+            return df_telemetry
+    elif PROJECT_ID:
+        try:
+            bq_client = bigquery.Client(project=PROJECT_ID)
+            table_id = _safe_bq_table_id(PROJECT_ID, DATASET_NAME, "latest_activity_telemetry")
+            query_params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
+                bigquery.ArrayQueryParameter("activity_ids", "STRING", candidate_ids),
+            ]
+            where_clause = "CAST(activity_id AS STRING) IN UNNEST(@activity_ids)"
+            if user_id:
+                where_clause += " AND user_id = @user_id"
+                query_params.append(bigquery.ScalarQueryParameter("user_id", "STRING", user_id))
+            query = Template(
+                "SELECT DISTINCT CAST(activity_id AS STRING) AS activity_id "
+                "FROM `$table_id` WHERE $where_clause"
+            ).substitute(table_id=table_id, where_clause=where_clause)
+            job_config = bigquery.QueryJobConfig(query_parameters=query_params)
+            existing_ids = {
+                str(r.activity_id) for r in bq_client.query(query, job_config=job_config).result()
+            }
+        except Exception as e:
+            log.warning(
+                f"Could not check existing BigQuery telemetry IDs (proceeding with append): {e}"
+            )
+            return df_telemetry
+
+    if not existing_ids:
+        return df_telemetry
+
+    filtered = df_telemetry[~df_telemetry["activity_id"].astype(str).isin(existing_ids)].copy()
+    skipped_count = len(existing_ids)
+    log.info(
+        f"Skipped duplicate telemetry append for {skipped_count} already-synced activity(ies): "
+        f"{sorted(existing_ids)} (user: {user_id})."
+    )
+    return filtered
+
+
 def upload_to_bq(
     df: pd.DataFrame,
     table_name: str,
@@ -859,13 +948,19 @@ def run_etl(
                         df_telemetry["run_walk_index"] = df_telemetry["run_walk_index"].astype(
                             float
                         )
-                    upload_to_bq(
-                        df_telemetry,
-                        "latest_activity_telemetry",
-                        "telemetry",
-                        mode="WRITE_APPEND",
-                        user_id=user_id,
-                    )
+                    df_telemetry = _filter_new_telemetry_rows(df_telemetry, user_id=user_id)
+                    if df_telemetry.empty:
+                        log.info(
+                            f"All telemetry rows already synced for user {user_id}; skipping WRITE_APPEND."
+                        )
+                    else:
+                        upload_to_bq(
+                            df_telemetry,
+                            "latest_activity_telemetry",
+                            "telemetry",
+                            mode="WRITE_APPEND",
+                            user_id=user_id,
+                        )
         else:
             log.info(f"No new activities to sync for user {user_id}.")
 
