@@ -1,5 +1,5 @@
-const CACHE_NAME = "biorpg-shell-v3";
-const DATA_CACHE = "biorpg-data-v3";
+const CACHE_NAME = "biorpg-shell-v4";
+const DATA_CACHE = "biorpg-data-v4";
 const PRECACHE_URLS = [
   "/dashboard",
   "/manifest.webmanifest",
